@@ -1,0 +1,269 @@
+import axios from 'axios';
+import { errorText } from '../hooks/useData';
+import { KEYS, getData, saveData, insertData, updateData, generateId, getSessionRaw, setSessionRaw } from '../lib/storage';
+import { verifyPassword } from '../lib/utils';
+import type { AppNotification, Role, Salesman, Settings, User } from '../types';
+
+export class BizError extends Error {}
+
+export type Perm =
+  | 'dashboard'
+  | 'produk.lihat'
+  | 'produk.kelola'
+  | 'salesman.lihat'
+  | 'salesman.kelola'
+  | 'wilayah.kelola'
+  | 'pengguna.kelola'
+  | 'outlet.lihat'
+  | 'outlet.kelola'
+  | 'outlet.daftar'
+  | 'gudang.lihat'
+  | 'produksi.terima'
+  | 'permintaan.proses'
+  | 'permintaan.catat'
+  | 'permintaan.ajukan'
+  | 'pengeluaran.lihat'
+  | 'pengembalian.verifikasi'
+  | 'pengembalian.ajukan'
+  | 'movement.lihat'
+  | 'stok.koreksi'
+  | 'stok.saya'
+  | 'penjualan.lihat'
+  | 'penjualan.catat'
+  | 'penjualan.koreksi'
+  | 'pembayaran.lihat'
+  | 'piutang.lihat'
+  | 'penagihan'
+  | 'setoran.lihat'
+  | 'setoran.ajukan'
+  | 'setoran.verifikasi'
+  | 'rekonsiliasi'
+  | 'closing'
+  | 'closing.finance'
+  | 'aktivitas'
+  | 'gps.lihat'
+  | 'kunjungan.catat'
+  | 'kunjungan.lihat'
+  | 'target.kelola'
+  | 'target.lihat'
+  | 'laporan'
+  | 'audit'
+  | 'pengaturan'
+  | 'notifikasi';
+
+const A: Role[] = ['superadmin', 'admin', 'warehouse', 'finance', 'supervisor', 'salesman'];
+
+// Matriks hak akses (RBAC). Super Admin memiliki seluruh akses.
+export const PERMS: Record<Perm, Role[]> = {
+  dashboard: A,
+  notifikasi: A,
+  'produk.lihat': ['superadmin', 'admin', 'warehouse', 'supervisor', 'salesman'],
+  'produk.kelola': ['superadmin', 'admin'],
+  'salesman.lihat': ['superadmin', 'admin', 'supervisor', 'finance', 'warehouse'],
+  'salesman.kelola': ['superadmin', 'admin'],
+  'wilayah.kelola': ['superadmin', 'admin'],
+  'pengguna.kelola': ['superadmin', 'admin'],
+  'outlet.lihat': ['superadmin', 'admin', 'supervisor', 'finance'],
+  'outlet.kelola': ['superadmin', 'admin'],
+  'outlet.daftar': ['salesman'],
+  'gudang.lihat': ['superadmin', 'admin', 'warehouse', 'supervisor'],
+  'produksi.terima': ['superadmin', 'warehouse'],
+  'permintaan.proses': ['superadmin', 'warehouse'],
+  'permintaan.catat': ['superadmin', 'admin', 'finance'],
+  'permintaan.ajukan': ['salesman'],
+  'pengeluaran.lihat': ['superadmin', 'admin', 'warehouse', 'supervisor'],
+  'pengembalian.verifikasi': ['superadmin', 'warehouse'],
+  'pengembalian.ajukan': ['salesman'],
+  'movement.lihat': ['superadmin', 'admin', 'warehouse', 'supervisor'],
+  'stok.koreksi': ['superadmin', 'admin'],
+  'stok.saya': ['salesman'],
+  'penjualan.lihat': ['superadmin', 'admin', 'finance', 'supervisor'],
+  'penjualan.catat': ['salesman'],
+  'penjualan.koreksi': ['superadmin', 'admin'],
+  'pembayaran.lihat': ['superadmin', 'admin', 'finance', 'supervisor'],
+  'piutang.lihat': ['superadmin', 'admin', 'finance', 'supervisor'],
+  penagihan: ['salesman'],
+  'setoran.lihat': ['superadmin', 'admin', 'finance', 'supervisor'],
+  'setoran.ajukan': ['salesman'],
+  'setoran.verifikasi': ['superadmin', 'finance'],
+  rekonsiliasi: ['superadmin', 'admin', 'finance'],
+  closing: ['salesman'],
+  'closing.finance': ['superadmin', 'admin', 'finance'],
+  aktivitas: ['salesman'],
+  'gps.lihat': ['superadmin', 'admin', 'supervisor'],
+  'kunjungan.catat': ['salesman'],
+  'kunjungan.lihat': ['superadmin', 'admin', 'supervisor'],
+  'target.kelola': ['superadmin', 'admin', 'supervisor'],
+  'target.lihat': ['superadmin', 'admin', 'supervisor', 'salesman'],
+  laporan: ['superadmin', 'admin', 'supervisor', 'finance', 'warehouse'],
+  audit: ['superadmin', 'admin'],
+  pengaturan: ['superadmin'],
+};
+
+export function canRole(role: Role | undefined | null, perm: Perm): boolean {
+  if (!role) return false;
+  if (role === 'superadmin') return true;
+  return PERMS[perm].includes(role);
+}
+
+export function canUser(user: User | null | undefined, ...perms: Perm[]): boolean {
+  return !!user && perms.some((p) => canRole(user.role, p));
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export const SETTINGS_DEFAULT: Settings = {
+  id: 'SETTINGS',
+  companyName: 'Pulung Sejagat',
+  gpsIntervalSec: 30,
+  lowStockThreshold: 200,
+  depositAccount: 'BCA 123-456-7890 a.n. PT Mahkota Tembakau Nusantara',
+};
+
+export function getSettings(): Settings {
+  const saved = getData<Settings>(KEYS.settings)[0];
+  if (!saved) return SETTINGS_DEFAULT;
+  return {
+    ...saved,
+    companyName: saved.companyName === 'PT Mahkota Tembakau Nusantara' ? SETTINGS_DEFAULT.companyName : saved.companyName,
+  };
+}
+
+export function updateSettings(patch: Partial<Settings>) {
+  requirePerm('pengaturan');
+  const cur = getSettings();
+  const next = { ...cur, ...patch, id: 'SETTINGS' };
+  saveData(KEYS.settings, [next]);
+  writeAudit({ module: 'Pengaturan', action: 'UPDATE', description: 'Mengubah pengaturan sistem', entityId: 'SETTINGS' });
+}
+
+export function getCurrentUser(): User | null {
+  const s = getSessionRaw();
+  if (!s) return null;
+  const u = getData<User>(KEYS.users).find((x) => x.id === s.userId);
+  if (!u || u.deletedAt || !u.active) return null;
+  return u;
+}
+
+export function requirePerm(...perms: Perm[]): User {
+  const u = getCurrentUser();
+  if (!u) throw new BizError('Sesi berakhir. Silakan login kembali.');
+  if (!canUser(u, ...perms)) throw new BizError('Anda tidak memiliki hak akses untuk tindakan ini.');
+  return u;
+}
+
+export function getSalesmanIdFor(user: User | null | undefined): string | null {
+  if (!user) return null;
+  return getData<Salesman>(KEYS.salesmen).find((s) => s.userId === user.id)?.id ?? null;
+}
+
+export function getSalesman(id: string): Salesman | undefined {
+  return getData<Salesman>(KEYS.salesmen).find((s) => s.id === id);
+}
+
+export async function login(username: string, password: string): Promise<{ ok: true; user: User } | { ok: false; error: string }> {
+  const u = getData<User>(KEYS.users).find(
+    (x) => x.username.toLowerCase() === username.trim().toLowerCase() && !x.deletedAt,
+  );
+  if (!u) return { ok: false, error: 'Username tidak ditemukan.' };
+  if (!u.active) return { ok: false, error: 'Akun dinonaktifkan. Hubungi Admin.' };
+  if (!verifyPassword(password, u.passwordHash)) return { ok: false, error: 'Password yang Anda masukkan salah.' };
+  try {
+    await axios.post('/api/auth/login', { username, password });
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+  setSessionRaw({ userId: u.id, at: nowIso() });
+  writeAudit({ module: 'Autentikasi', action: 'LOGIN', description: `${u.name} masuk ke aplikasi`, entityId: u.id });
+  return { ok: true, user: u };
+}
+
+export function logout() {
+  writeAudit({ module: 'Autentikasi', action: 'LOGOUT', description: 'Keluar dari aplikasi', entityId: getCurrentUser()?.id ?? '' });
+  setSessionRaw(null);
+  axios.post('/api/auth/logout').catch(console.error);
+}
+
+export function writeAudit(e: { module: string; action: string; description: string; entityId?: string; changes?: string }) {
+  const u = getCurrentUser();
+  insertData(KEYS.auditLogs, {
+    id: generateId('AUD'),
+    createdAt: nowIso(),
+    userId: u?.id ?? 'SYSTEM',
+    userName: u?.name ?? 'Sistem',
+    role: u?.role ?? 'system',
+    module: e.module,
+    action: e.action,
+    entityId: e.entityId ?? '',
+    description: e.description,
+    changes: e.changes ?? '',
+  });
+}
+
+export function notify(n: {
+  title: string;
+  message: string;
+  type?: AppNotification['type'];
+  roles?: Role[];
+  userId?: string | null;
+  link?: string | null;
+  key?: string;
+}) {
+  if (n.key && getData<AppNotification>(KEYS.notifications).some((x) => x.key === n.key)) return;
+  insertData(KEYS.notifications, {
+    id: generateId('NTF'),
+    createdAt: nowIso(),
+    title: n.title,
+    message: n.message,
+    type: n.type ?? 'info',
+    roles: n.roles ?? [],
+    userId: n.userId ?? null,
+    readBy: [],
+    link: n.link ?? null,
+    key: n.key,
+  });
+}
+
+export function notificationsFor(user: User | null): AppNotification[] {
+  if (!user) return [];
+  return getData<AppNotification>(KEYS.notifications)
+    .filter(
+      (n) =>
+        n.userId === user.id ||
+        (n.userId == null && (n.roles.includes(user.role) || (user.role === 'superadmin' && n.roles.length > 0))),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function markNotificationRead(id: string) {
+  const u = getCurrentUser();
+  if (!u) return;
+  const n = getData<AppNotification>(KEYS.notifications).find((x) => x.id === id);
+  if (!n || n.readBy.includes(u.id)) return;
+  updateData(KEYS.notifications, id, { readBy: [...n.readBy, u.id] });
+}
+
+export function markAllNotificationsRead(user: User | null) {
+  if (!user) return;
+  const list = notificationsFor(user).filter((n) => !n.readBy.includes(user.id));
+  if (!list.length) return;
+  const all = getData<AppNotification>(KEYS.notifications).map((n) =>
+    list.some((x) => x.id === n.id) ? { ...n, readBy: [...n.readBy, user.id] } : n,
+  );
+  saveData(KEYS.notifications, all);
+}
+
+// Nomor transaksi unik per tanggal, contoh: REQ-20250101-0001
+export function generateNo(prefix: string, date: string, key: string, field = 'no'): string {
+  const base = `${prefix}-${date.replace(/-/g, '')}-`;
+  const rows = getData<any>(key);
+  let n = rows.filter((r) => String(r[field] || '').startsWith(base)).length + 1;
+  let no = base + String(n).padStart(4, '0');
+  while (rows.some((r) => r[field] === no)) {
+    n++;
+    no = base + String(n).padStart(4, '0');
+  }
+  return no;
+}

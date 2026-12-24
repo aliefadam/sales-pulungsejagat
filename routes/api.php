@@ -1,0 +1,24 @@
+<?php
+
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\RecordController;
+use App\Http\Controllers\StockIssueController;
+use App\Http\Controllers\FinanceHandoverController;
+use App\Http\Controllers\SalesClosingController;
+use App\Http\Controllers\TransactionCleanupController;
+use App\Http\Controllers\SaleController;
+use Illuminate\Support\Facades\Route;
+
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('web')->name('api.auth.login');
+Route::get('/data', [RecordController::class, 'index'])->name('api.records.index');
+Route::middleware(['web', 'auth'])->group(function () {
+    Route::get('/auth/user', [AuthController::class, 'user'])->name('api.auth.user');
+    Route::post('/auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
+    Route::post('/data/{collection}', [RecordController::class, 'store'])->where('collection', '[a-z_]+')->name('api.records.store');
+    Route::post('/stock-issues', [StockIssueController::class, 'store'])->name('api.stock-issues.store');
+    Route::post('/sales', [SaleController::class, 'store'])->name('api.sales.store');
+    Route::post('/finance-handovers', [FinanceHandoverController::class, 'store'])->name('api.finance-handovers.store');
+    Route::post('/sales-closing', [SalesClosingController::class, 'store'])->name('api.sales-closing.store');
+    Route::delete('/transactions', [TransactionCleanupController::class, 'destroy'])->name('api.transactions.destroy');
+    Route::delete('/data/{collection}/{id}', [RecordController::class, 'destroy'])->where(['collection' => '[a-z_]+', 'id' => '[A-Za-z0-9._-]+'])->name('api.records.destroy');
+});
