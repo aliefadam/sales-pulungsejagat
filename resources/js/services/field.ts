@@ -6,31 +6,65 @@ import type { Outlet, Product, Sale, Salesman, Target, TrackPoint, Visit, VisitR
 
 // ---------- GEOLOCATION ----------
 // Mengambil lokasi perangkat jika izin tersedia. Mengembalikan null jika ditolak / tidak tersedia.
-export function getGeo(timeoutMs = 6000): Promise<{ lat: number; lng: number } | null> {
-  return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null);
+export async function getGeo(timeoutMs = 6000): Promise<{ lat: number; lng: number } | null> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation || !window.isSecureContext) return null;
+  try {
+    return await requestPosition({ enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 5000 });
+  } catch (reason) {
+    if ((reason as GeolocationPositionError).code === 1) return null;
+    try {
+      return await requestPosition({ enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 10000 });
+    } catch { return null; }
+  }
+}
+
+function requestPosition(options: PositionOptions): Promise<{ lat: number; lng: number }> {
+  return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
+      (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
+      reject,
+      options,
     );
   });
 }
 
-function getRequiredGeo(): Promise<{ lat: number; lng: number }> {
+async function getRequiredGeo(): Promise<{ lat: number; lng: number }> {
   if (!window.isSecureContext) throw new BizError('Lokasi perangkat memerlukan HTTPS atau localhost. Buka aplikasi melalui alamat yang aman.');
   if (!navigator.geolocation) throw new BizError('Browser atau perangkat ini tidak menyediakan lokasi. Aktifkan layanan lokasi lalu coba lagi.');
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
-      (error) => reject(new BizError(error.code === 1
-        ? 'Izin lokasi ditolak. Izinkan lokasi untuk situs ini di pengaturan browser lalu coba lagi.'
-        : error.code === 3
-          ? 'Lokasi perangkat belum ditemukan dalam waktu yang tersedia. Pastikan GPS aktif lalu coba lagi.'
-          : 'Lokasi perangkat tidak tersedia. Pastikan layanan lokasi aktif lalu coba lagi.')),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
-  });
+  const policy = (document as Document & {
+    permissionsPolicy?: { allowsFeature: (feature: string) => boolean };
+    featurePolicy?: { allowsFeature: (feature: string) => boolean };
+  }).permissionsPolicy ?? (document as Document & { featurePolicy?: { allowsFeature: (feature: string) => boolean } }).featurePolicy;
+  if (policy && !policy.allowsFeature('geolocation')) {
+    throw new BizError('GPS diblokir oleh Permissions-Policy situs. Hosting perlu mengizinkan geolocation untuk domain ini.');
+  }
+
+  let permission: PermissionState | null = null;
+  try {
+    permission = (await navigator.permissions?.query({ name: 'geolocation' }))?.state ?? null;
+  } catch { /* Tidak semua browser mendukung pemeriksaan izin. */ }
+
+  try {
+    return await requestPosition({ enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 });
+  } catch (reason) {
+    const error = reason as GeolocationPositionError;
+    console.warn('GPS gagal memperoleh lokasi:', { code: error.code, message: error.message, permission, secure: window.isSecureContext });
+    if (error.code === 1) {
+      if (/permissions.policy|feature.policy/i.test(error.message)) {
+        throw new BizError('GPS diblokir oleh kebijakan hosting (Permissions-Policy). Hubungi pengelola hosting agar geolocation diizinkan.');
+      }
+      throw new BizError(permission === 'granted'
+        ? 'Izin lokasi situs sudah aktif, tetapi perangkat atau sistem operasi menolak akses. Aktifkan Layanan Lokasi di pengaturan Windows/ponsel dan izinkan Chrome mengakses lokasi, lalu coba lagi.'
+        : 'Lokasi ditolak oleh browser atau perangkat. Izinkan lokasi untuk situs ini serta aktifkan Layanan Lokasi di pengaturan Windows/ponsel, lalu coba lagi.');
+    }
+    try {
+      return await requestPosition({ enableHighAccuracy: false, timeout: 15000, maximumAge: 10000 });
+    } catch (retryReason) {
+      const retryError = retryReason as GeolocationPositionError;
+      if (retryError.code === 1) throw new BizError('Akses lokasi ditolak oleh browser atau sistem operasi. Periksa izin situs dan Layanan Lokasi perangkat.');
+      throw new BizError('Lokasi perangkat belum tersedia. Aktifkan layanan lokasi dan coba di area dengan sinyal GPS atau jaringan yang lebih baik.');
+    }
+  }
 }
 
 export function getActiveSession(salesmanId: string): WorkSession | null {

@@ -2,7 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 
-$page = fn () => view('app');
+$page = fn () => response()->view('app')->header('Permissions-Policy', 'geolocation=(self)');
 Route::get('/', $page)->name('dashboard');
 Route::get('/login', $page)->name('login');
 Route::get('/master/produk', $page)->name('master.products.index');
