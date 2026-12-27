@@ -55,7 +55,9 @@ export function AktivitasPage() {
   const confirm = useConfirm();
   const [tab, setTab] = useState<'aktivitas' | 'riwayat'>('aktivitas');
   const [starting, setStarting] = useState(false);
+  const [locationProgress, setLocationProgress] = useState<number | null>(null);
   const [locationError, setLocationError] = useState<{ message: string; diagnostic: string } | null>(null);
+  const startController = useRef<AbortController | null>(null);
   const nativeLocationSupported = typeof window !== 'undefined' && 'HTMLGeolocationElement' in window;
   const [now, setNow] = useState(Date.now());
   const active = salesmanId ? getActiveSession(salesmanId) : null;
@@ -63,6 +65,7 @@ export function AktivitasPage() {
     const t = setInterval(() => setNow(Date.now()), 15000);
     return () => clearInterval(t);
   }, []);
+  useEffect(() => () => startController.current?.abort(), []);
   const today = todayStr();
   const myVisitsToday = visits.filter((v) => v.salesmanId === salesmanId && v.date === today);
   const myOutlets = outlets.filter((o) => o.salesmanId === salesmanId && o.status === 'Aktif');
@@ -75,16 +78,23 @@ export function AktivitasPage() {
   const durasi = active ? Math.round((now - new Date(active.startAt).getTime()) / 60000) : 0;
 
   const start = async () => {
+    if (starting) return;
+    const controller = new AbortController();
+    startController.current = controller;
     setStarting(true);
+    setLocationProgress(0);
     setLocationError(null);
     try {
-      await startActivity();
+      await startActivity(undefined, { signal: controller.signal, onProgress: setLocationProgress });
       toast.success('Aktivitas dimulai', 'Tracking menggunakan lokasi asli perangkat.');
     } catch (e) {
+      if (controller.signal.aborted) return;
       const message = errorText(e);
       setLocationError({ message, diagnostic: e instanceof GeoAccessError ? e.diagnostic : '' });
       toast.error('Gagal memulai aktivitas', message);
     } finally {
+      if (startController.current === controller) startController.current = null;
+      setLocationProgress(null);
       setStarting(false);
     }
   };
@@ -182,6 +192,12 @@ export function AktivitasPage() {
               <Button size="lg" icon="route" className="mt-6 min-w-[220px]" loading={starting} onClick={start}>
                 Mulai Aktivitas
               </Button>
+              {starting && (
+                <div className="mt-3 flex flex-col items-center gap-2" role="status">
+                  <p className="text-xs text-slate-600">Menunggu posisi asli perangkat hingga 40 detik{locationProgress ? ` · percobaan ${locationProgress}` : ''}…</p>
+                  <Button variant="secondary" size="sm" onClick={() => startController.current?.abort()}>Batalkan pencarian</Button>
+                </div>
+              )}
               {locationError && (
                 <div className="mt-4 w-full rounded-xl border border-rose-200 bg-rose-50 p-4 text-left text-xs leading-relaxed text-rose-800" role="alert">
                   <p className="font-semibold">Lokasi belum bisa diakses</p>
