@@ -28,7 +28,7 @@ function requestPosition(options: PositionOptions): Promise<{ lat: number; lng: 
 }
 
 export class GeoAccessError extends BizError {
-  constructor(message: string, public readonly diagnostic: string) {
+  constructor(message: string, public readonly diagnostic: string, public readonly permission: PermissionState | null = null) {
     super(message);
   }
 }
@@ -65,21 +65,34 @@ async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Prom
       cleanup();
       reject(new DOMException('Pencarian lokasi dibatalkan.', 'AbortError'));
     };
-    const fail = async (error?: GeolocationPositionError) => {
+    const fail = async (error?: GeolocationPositionError, knownPermission?: PermissionState) => {
       if (finished) return;
       cleanup();
-      let permission: PermissionState | null = null;
-      try {
-        permission = (await navigator.permissions?.query({ name: 'geolocation' }))?.state ?? null;
-      } catch { /* Tidak semua browser mendukung pemeriksaan izin. */ }
+      let permission: PermissionState | null = knownPermission ?? null;
+      if (!permission) {
+        try {
+          permission = (await navigator.permissions?.query({ name: 'geolocation' }))?.state ?? null;
+        } catch { /* Tidak semua browser mendukung pemeriksaan izin. */ }
+      }
       const diagnostic = `Konteks aman: ya; izin situs: ${permission ?? 'tidak diketahui'}; kebijakan geolocation: ${policyAllowed === null ? 'tidak terbaca' : 'diizinkan'}; durasi: ${Math.round((Date.now() - startedAt) / 1000)} detik; percobaan: ${attempts}; hasil: ${failures.join('; ') || 'tidak ada respons'}`;
       console.warn('GPS gagal memperoleh lokasi:', { permission, secure: window.isSecureContext, attempts, failures });
       reject(new GeoAccessError(
         error && /permissions.policy|feature.policy/i.test(error.message)
           ? 'GPS diblokir oleh kebijakan browser atau hosting.'
+          : error?.code === 1 && permission !== 'granted'
+            ? 'Izin lokasi untuk situs ini belum aktif di browser. Periksa izin lokasi Chrome dan izin lokasi situs, lalu coba lagi.'
           : 'Belum mendapat koordinat asli setelah menunggu 40 detik. Coba lagi atau gunakan tombol lokasi browser di bawah.',
         diagnostic,
+        permission,
       ));
+    };
+    const scheduleRetry = () => {
+      if (attempts < 12 && !retryTimer && !finished) {
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined;
+          request();
+        }, 3000);
+      }
     };
     const request = () => {
       if (finished || signal?.aborted) return;
@@ -100,13 +113,16 @@ async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Prom
             void fail(error);
             return;
           }
-          // Satu error tidak menutup pencarian; permintaan berikutnya bisa berhasil.
-          if (attempts < 12 && !retryTimer) {
-            retryTimer = setTimeout(() => {
-              retryTimer = undefined;
-              request();
-            }, 3000);
+          if (error.code === 1 && attempts === 1 && navigator.permissions) {
+            void navigator.permissions.query({ name: 'geolocation' }).then(({ state }) => {
+              if (finished) return;
+              if (state === 'prompt' || state === 'denied') void fail(error, state);
+              else scheduleRetry();
+            }).catch(scheduleRetry);
+            return;
           }
+          // Izin sudah aktif: satu error tidak menutup pencarian.
+          scheduleRetry();
         },
         { enableHighAccuracy: true, timeout: Math.min(20000, remaining), maximumAge: 0 },
       );

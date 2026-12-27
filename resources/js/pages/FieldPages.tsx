@@ -56,9 +56,10 @@ export function AktivitasPage() {
   const [tab, setTab] = useState<'aktivitas' | 'riwayat'>('aktivitas');
   const [starting, setStarting] = useState(false);
   const [locationProgress, setLocationProgress] = useState<number | null>(null);
-  const [locationError, setLocationError] = useState<{ message: string; diagnostic: string } | null>(null);
+  const [locationError, setLocationError] = useState<{ message: string; diagnostic: string; permission?: PermissionState | null } | null>(null);
   const startController = useRef<AbortController | null>(null);
   const nativeLocationSupported = typeof window !== 'undefined' && 'HTMLGeolocationElement' in window;
+  const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   const [now, setNow] = useState(Date.now());
   const active = salesmanId ? getActiveSession(salesmanId) : null;
   useEffect(() => {
@@ -90,7 +91,7 @@ export function AktivitasPage() {
     } catch (e) {
       if (controller.signal.aborted) return;
       const message = errorText(e);
-      setLocationError({ message, diagnostic: e instanceof GeoAccessError ? e.diagnostic : '' });
+      setLocationError({ message, diagnostic: e instanceof GeoAccessError ? e.diagnostic : '', permission: e instanceof GeoAccessError ? e.permission : null });
       toast.error('Gagal memulai aktivitas', message);
     } finally {
       if (startController.current === controller) startController.current = null;
@@ -108,7 +109,7 @@ export function AktivitasPage() {
       toast.success('Aktivitas dimulai', 'Lokasi diperoleh langsung dari kontrol browser.');
     } catch (e) {
       const message = errorText(e);
-      setLocationError({ message, diagnostic: e instanceof GeoAccessError ? e.diagnostic : '' });
+      setLocationError({ message, diagnostic: e instanceof GeoAccessError ? e.diagnostic : '', permission: e instanceof GeoAccessError ? e.permission : null });
       toast.error('Gagal memulai aktivitas', message);
     } finally {
       setStarting(false);
@@ -187,9 +188,16 @@ export function AktivitasPage() {
               </span>
               <p className="mt-5 text-lg font-extrabold text-slate-900">Belum ada aktivitas berjalan</p>
               <p className="mt-2 max-w-sm text-sm leading-relaxed text-slate-500">
-                Tekan Mulai Aktivitas untuk memberi izin lokasi. Sistem mencatat waktu mulai dan mengaktifkan tracking selama aktivitas berlangsung.
+                Izinkan lokasi perangkat untuk memulai aktivitas dan mengaktifkan tracking selama aktivitas berlangsung.
               </p>
-              <Button size="lg" icon="route" className="mt-6 min-w-[220px]" loading={starting} onClick={start}>
+              {nativeLocationSupported && !starting && (
+                <div className="mt-6 flex w-full flex-col items-center rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
+                  <p className="text-xs font-semibold leading-relaxed text-slate-700">Gunakan tombol lokasi bawaan browser untuk memulai aktivitas.</p>
+                  <BrowserLocationRetry onPosition={startFromBrowserControl} onError={onBrowserControlError} />
+                  <p className="mt-2 text-[11px] text-slate-500">Aktivitas dimulai otomatis setelah koordinat diterima.</p>
+                </div>
+              )}
+              <Button size="lg" icon="route" className="mt-4 min-w-[220px]" loading={starting} onClick={start}>
                 Mulai Aktivitas
               </Button>
               {starting && (
@@ -203,10 +211,14 @@ export function AktivitasPage() {
                   <p className="font-semibold">Lokasi belum bisa diakses</p>
                   <p className="mt-1">{locationError.message}</p>
                   {locationError.diagnostic && <p className="mt-2 break-words rounded-lg bg-white/70 p-2 font-mono text-[11px] text-slate-700">{locationError.diagnostic}</p>}
-                  {nativeLocationSupported && (
-                    <div className="mt-3 border-t border-rose-200 pt-3">
-                      <p>Coba izinkan ulang melalui tombol lokasi bawaan browser:</p>
-                      <BrowserLocationRetry onPosition={startFromBrowserControl} onError={onBrowserControlError} />
+                  {isAndroid && locationError.permission && locationError.permission !== 'granted' && (
+                    <div className="mt-3 rounded-lg bg-white/80 p-3 text-slate-700">
+                      <p className="font-semibold">Periksa dua izin di HP Android:</p>
+                      <ol className="mt-1 list-decimal space-y-1 pl-5">
+                        <li>Setelan HP → Aplikasi → Chrome → Izin → Lokasi: pilih Izinkan saat aplikasi digunakan dan aktifkan Lokasi akurat.</li>
+                        <li>Di Chrome, buka halaman ini lalu ketuk ikon di kiri alamat → Izin → Lokasi: pilih Izinkan saat mengunjungi situs.</li>
+                      </ol>
+                      <p className="mt-2">Muat ulang halaman setelah mengubah izin.</p>
                     </div>
                   )}
                 </div>
