@@ -10,7 +10,7 @@ import { BarChart, HorizontalBars, LeafletMap, type MapMarker } from '../compone
 import type { Outlet, Sale, Salesman, Territory, Visit, VisitResult, WorkSession, TrackPoint, Target, Product } from '../types';
 import { addDays, angka, fmtDate, fmtDateTime, fmtDuration, fmtTime, pct, rupiah, todayStr, relative, WEEKDAYS, parseDate } from '../lib/utils';
 import { getSalesmanIdFor, getSettings } from '../services/core';
-import { getActiveSession, lastPoint, recordVisit, saveTarget, salesSlopOn, startActivity, stopActivity, targetFor, slopOfSales } from '../services/field';
+import { GeoAccessError, getActiveSession, lastPoint, recordVisit, saveTarget, salesSlopOn, startActivity, stopActivity, targetFor, slopOfSales } from '../services/field';
 import { productById } from '../services/inventory';
 
 const RESULTS: VisitResult[] = ['Berhasil Menjual', 'Toko Tutup', 'Pemilik Tidak Ada', 'Tidak Ingin Membeli', 'Stok Masih Tersedia', 'Alasan Lainnya'];
@@ -27,6 +27,7 @@ export function AktivitasPage() {
   const confirm = useConfirm();
   const [tab, setTab] = useState<'aktivitas' | 'riwayat'>('aktivitas');
   const [starting, setStarting] = useState(false);
+  const [locationError, setLocationError] = useState<{ message: string; diagnostic: string } | null>(null);
   const [now, setNow] = useState(Date.now());
   const active = salesmanId ? getActiveSession(salesmanId) : null;
   useEffect(() => {
@@ -46,11 +47,14 @@ export function AktivitasPage() {
 
   const start = async () => {
     setStarting(true);
+    setLocationError(null);
     try {
       await startActivity();
       toast.success('Aktivitas dimulai', 'Tracking menggunakan lokasi asli perangkat.');
     } catch (e) {
-      toast.error('Gagal memulai aktivitas', errorText(e));
+      const message = errorText(e);
+      setLocationError({ message, diagnostic: e instanceof GeoAccessError ? e.diagnostic : '' });
+      toast.error('Gagal memulai aktivitas', message);
     } finally {
       setStarting(false);
     }
@@ -126,6 +130,13 @@ export function AktivitasPage() {
               <Button size="lg" icon="route" className="mt-6 min-w-[220px]" loading={starting} onClick={start}>
                 Mulai Aktivitas
               </Button>
+              {locationError && (
+                <div className="mt-4 w-full rounded-xl border border-rose-200 bg-rose-50 p-4 text-left text-xs leading-relaxed text-rose-800" role="alert">
+                  <p className="font-semibold">Lokasi belum bisa diakses</p>
+                  <p className="mt-1">{locationError.message}</p>
+                  {locationError.diagnostic && <p className="mt-2 break-words rounded-lg bg-white/70 p-2 font-mono text-[11px] text-slate-700">{locationError.diagnostic}</p>}
+                </div>
+              )}
               <p className="mt-4 text-[11px] text-slate-400">Lokasi perangkat wajib diizinkan. Gunakan HTTPS atau localhost; aktivitas tidak dimulai jika posisi belum tersedia.</p>
             </Card>
           )}

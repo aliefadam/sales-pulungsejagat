@@ -12,7 +12,7 @@
     "src": "node_modules/leaflet/dist/images/marker-icon.png"
   },
   "resources/js/index.css": {
-    "file": "assets/index-o44rL4yD.css",
+    "file": "assets/index-DIgQku4B.css",
     "src": "resources/js/index.css",
     "isEntry": true,
     "name": "index",
@@ -21,13 +21,13 @@
     ]
   },
   "resources/js/main.tsx": {
-    "file": "assets/main-CSvOq-H9.js",
+    "file": "assets/main-r7KuwfsP.js",
     "name": "main",
     "src": "resources/js/main.tsx",
     "isEntry": true,
     "css": [
       "assets/main-CLLlcC51.css",
-      "assets/index-o44rL4yD.css"
+      "assets/index-DIgQku4B.css"
     ],
     "assets": [
       "assets/layers-BWBAp2CZ.png",
