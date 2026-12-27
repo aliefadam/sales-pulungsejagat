@@ -9,9 +9,8 @@ import type { Outlet, Product, Sale, Salesman, Target, TrackPoint, Visit, VisitR
 export async function getGeo(timeoutMs = 6000): Promise<{ lat: number; lng: number } | null> {
   if (typeof navigator === 'undefined' || !navigator.geolocation || !window.isSecureContext) return null;
   try {
-    return await requestPosition({ enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 5000 });
+    return await requestPosition({ enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 10000 });
   } catch (reason) {
-    if ((reason as GeolocationPositionError).code === 1) return null;
     try {
       return await requestPosition({ enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 10000 });
     } catch { return null; }
@@ -45,31 +44,42 @@ async function getRequiredGeo(): Promise<{ lat: number; lng: number }> {
   if (policyAllowed === false) throw new GeoAccessError('GPS diblokir oleh Permissions-Policy halaman ini. Pengelola hosting perlu mengizinkan geolocation.', 'Konteks aman: ya; kebijakan geolocation: diblokir.');
 
   let permission: PermissionState | null = null;
-  const diagnostic = (code: number, browserMessage: string) =>
-    `Konteks aman: ya; izin situs: ${permission ?? 'tidak diketahui'}; kebijakan geolocation: ${policyAllowed === null ? 'tidak terbaca' : 'diizinkan'}; kode browser: ${code}; pesan browser: ${browserMessage || '-'}`;
-
-  try {
-    return await requestPosition({ enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 });
-  } catch (reason) {
-    const error = reason as GeolocationPositionError;
+  const failures: string[] = [];
+  const options: PositionOptions[] = [
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 },
+    { enableHighAccuracy: false, timeout: 12000, maximumAge: 10000 },
+  ];
+  let lastError: GeolocationPositionError | null = null;
+  for (let index = 0; index < options.length; index++) {
     try {
-      permission = (await navigator.permissions?.query({ name: 'geolocation' }))?.state ?? null;
-    } catch { /* Tidak semua browser mendukung pemeriksaan izin. */ }
-    console.warn('GPS gagal memperoleh lokasi:', { code: error.code, message: error.message, permission, secure: window.isSecureContext });
-    if (error.code === 1) {
-      if (/permissions.policy|feature.policy/i.test(error.message)) throw new GeoAccessError('GPS diblokir oleh kebijakan browser atau hosting.', diagnostic(error.code, error.message));
-      throw new GeoAccessError(permission === 'granted'
-        ? 'Izin situs aktif, tetapi perangkat menolak permintaan lokasi. Di Windows, periksa akses lokasi untuk Chrome di Pengaturan > Privasi & keamanan > Lokasi; di HP, periksa izin lokasi aplikasi Chrome. Coba lokasi saya di Google Maps untuk menguji perangkat.'
-        : 'Permintaan lokasi ditolak. Periksa izin situs dan rincian GPS di bawah tombol.', diagnostic(error.code, error.message));
-    }
-    try {
-      return await requestPosition({ enableHighAccuracy: false, timeout: 15000, maximumAge: 10000 });
-    } catch (retryReason) {
-      const retryError = retryReason as GeolocationPositionError;
-      if (retryError.code === 1) throw new GeoAccessError('Permintaan lokasi ditolak pada percobaan ulang.', diagnostic(retryError.code, retryError.message));
-      throw new GeoAccessError('Lokasi perangkat belum tersedia. Coba di area dengan sinyal GPS atau jaringan yang lebih baik.', diagnostic(retryError.code, retryError.message));
+      return await requestPosition(options[index]);
+    } catch (reason) {
+      const error = reason as GeolocationPositionError;
+      lastError = error;
+      failures.push(`${index + 1}: kode ${error.code} (${error.message || '-'})`);
+      if (index === 0) {
+        try {
+          permission = (await navigator.permissions?.query({ name: 'geolocation' }))?.state ?? null;
+        } catch { /* Tidak semua browser mendukung pemeriksaan izin. */ }
+      }
+      // Izin yang benar-benar ditolak tidak perlu diminta berulang kali.
+      if (error.code === 1 && permission !== 'granted') break;
+      // Sesudah kegagalan selain penolakan, langsung coba mode akurasi rendah.
+      if (error.code !== 1 && index === 0) index = 1;
+      if (index < options.length - 1) await new Promise((resolve) => setTimeout(resolve, 300));
     }
   }
+  const error = lastError!;
+  const diagnostic = `Konteks aman: ya; izin situs: ${permission ?? 'tidak diketahui'}; kebijakan geolocation: ${policyAllowed === null ? 'tidak terbaca' : 'diizinkan'}; percobaan: ${failures.join('; ')}`;
+  console.warn('GPS gagal memperoleh lokasi:', { code: error.code, message: error.message, permission, secure: window.isSecureContext, attempts: failures });
+  if (error.code === 1) {
+    if (/permissions.policy|feature.policy/i.test(error.message)) throw new GeoAccessError('GPS diblokir oleh kebijakan browser atau hosting.', diagnostic);
+    throw new GeoAccessError(permission === 'granted'
+      ? 'Browser menolak lokasi meski izin situs aktif, termasuk setelah percobaan ulang. Coba tombol izin lokasi browser di bawah atau periksa izin lokasi Chrome untuk domain ini.'
+      : 'Permintaan lokasi ditolak. Periksa izin situs dan rincian GPS di bawah tombol.', diagnostic);
+  }
+  throw new GeoAccessError('Lokasi perangkat belum tersedia. Coba di area dengan sinyal GPS atau jaringan yang lebih baik.', diagnostic);
 }
 
 export function getActiveSession(salesmanId: string): WorkSession | null {
