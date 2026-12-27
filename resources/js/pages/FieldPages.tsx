@@ -60,6 +60,8 @@ export function AktivitasPage() {
   const startController = useRef<AbortController | null>(null);
   const nativeLocationSupported = typeof window !== 'undefined' && 'HTMLGeolocationElement' in window;
   const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const isIOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+  const isChromeIOS = isIOS && /CriOS/i.test(navigator.userAgent);
   const [now, setNow] = useState(Date.now());
   const active = salesmanId ? getActiveSession(salesmanId) : null;
   useEffect(() => {
@@ -219,6 +221,16 @@ export function AktivitasPage() {
                         <li>Di Chrome, buka halaman ini lalu ketuk ikon di kiri alamat → Izin → Lokasi: pilih Izinkan saat mengunjungi situs.</li>
                       </ol>
                       <p className="mt-2">Muat ulang halaman setelah mengubah izin.</p>
+                    </div>
+                  )}
+                  {isIOS && (
+                    <div className="mt-3 rounded-lg bg-white/80 p-3 text-slate-700">
+                      <p className="font-semibold">Periksa izin lokasi di iPhone:</p>
+                      <ol className="mt-1 list-decimal space-y-1 pl-5">
+                        <li>Pengaturan → Privasi & Keamanan → Layanan Lokasi: aktifkan lokasi, lalu izinkan {isChromeIOS ? 'Chrome' : 'Safari Websites'} saat aplikasi digunakan dan aktifkan Lokasi Presisi.</li>
+                        <li>{isChromeIOS ? 'Di Pengaturan → Aplikasi → Chrome → Lokasi, pastikan akses lokasi diizinkan.' : 'Di Safari, buka menu halaman → Pengaturan Situs Web → Lokasi dan pilih Izinkan untuk situs ini.'}</li>
+                      </ol>
+                      <p className="mt-2">Setelah mengubah izin, muat ulang halaman lalu tekan Mulai Aktivitas.</p>
                     </div>
                   )}
                 </div>

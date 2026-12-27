@@ -44,6 +44,7 @@ async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Prom
   }).permissionsPolicy ?? (document as Document & { featurePolicy?: { allowsFeature: (feature: string) => boolean } }).featurePolicy;
   const policyAllowed = policy ? policy.allowsFeature('geolocation') : null;
   if (policyAllowed === false) throw new GeoAccessError('GPS diblokir oleh Permissions-Policy halaman ini. Pengelola hosting perlu mengizinkan geolocation.', 'Konteks aman: ya; kebijakan geolocation: diblokir.');
+  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
   return new Promise((resolve, reject) => {
     const startedAt = Date.now();
@@ -51,6 +52,7 @@ async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Prom
     const failures: string[] = [];
     let attempts = 0;
     let finished = false;
+    let lastError: GeolocationPositionError | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -80,7 +82,9 @@ async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Prom
         error && /permissions.policy|feature.policy/i.test(error.message)
           ? 'GPS diblokir oleh kebijakan browser atau hosting.'
           : error?.code === 1 && permission !== 'granted'
-            ? 'Izin lokasi untuk situs ini belum aktif di browser. Periksa izin lokasi Chrome dan izin lokasi situs, lalu coba lagi.'
+            ? isIOS
+              ? 'Safari atau Chrome iPhone menolak lokasi. Periksa Layanan Lokasi iPhone dan izin lokasi situs, lalu coba lagi.'
+              : 'Izin lokasi untuk situs ini belum aktif di browser. Periksa izin lokasi Chrome dan izin lokasi situs, lalu coba lagi.'
           : 'Belum mendapat koordinat asli setelah menunggu 40 detik. Coba lagi atau gunakan tombol lokasi browser di bawah.',
         diagnostic,
         permission,
@@ -108,15 +112,17 @@ async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Prom
         },
         (error) => {
           if (finished || signal?.aborted) return;
+          lastError = error;
           failures.push(`${attempt}: kode ${error.code} (${error.message || '-'})`);
           if (/permissions.policy|feature.policy/i.test(error.message)) {
             void fail(error);
             return;
           }
-          if (error.code === 1 && attempts === 1 && navigator.permissions) {
+          if (error.code === 1 && attempt === 1 && navigator.permissions) {
             void navigator.permissions.query({ name: 'geolocation' }).then(({ state }) => {
               if (finished) return;
-              if (state === 'prompt' || state === 'denied') void fail(error, state);
+              // Safari iOS bisa melaporkan "prompt" walau izin situs sudah diberikan.
+              if (state === 'denied' || (state === 'prompt' && !isIOS)) void fail(error, state);
               else scheduleRetry();
             }).catch(scheduleRetry);
             return;
@@ -133,7 +139,7 @@ async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Prom
       abort();
       return;
     }
-    deadlineTimer = setTimeout(() => { void fail(); }, maxWaitMs);
+    deadlineTimer = setTimeout(() => { void fail(lastError); }, maxWaitMs);
     request();
   });
 }
