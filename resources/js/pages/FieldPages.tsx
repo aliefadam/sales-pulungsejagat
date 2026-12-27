@@ -20,7 +20,7 @@ type BrowserLocationControl = HTMLElement & {
   error?: GeolocationPositionError | null;
 };
 
-function BrowserLocationRetry({ onPosition, onError }: {
+function BrowserLocationStart({ onPosition, onError }: {
   onPosition: (position: GeolocationPosition) => void;
   onError: (error: GeolocationPositionError) => void;
 }) {
@@ -40,6 +40,7 @@ function BrowserLocationRetry({ onPosition, onError }: {
     className: 'mt-3 inline-block rounded-xl bg-navy-900 px-5 py-3 text-sm font-semibold text-white',
     'aria-label': 'Izinkan lokasi dan mulai aktivitas',
     accuracymode: 'precise',
+    lang: 'id',
   });
 }
 
@@ -59,6 +60,7 @@ export function AktivitasPage() {
   const [locationError, setLocationError] = useState<{ message: string; diagnostic: string; permission?: PermissionState | null } | null>(null);
   const startController = useRef<AbortController | null>(null);
   const nativeLocationSupported = typeof window !== 'undefined' && 'HTMLGeolocationElement' in window;
+  const useBrowserStart = nativeLocationSupported && typeof navigator !== 'undefined' && /Edg(?:A|iOS)?\//i.test(navigator.userAgent);
   const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   const isIOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
   const isChromeIOS = isIOS && /CriOS/i.test(navigator.userAgent);
@@ -120,7 +122,7 @@ export function AktivitasPage() {
 
   const onBrowserControlError = (error: GeolocationPositionError) => {
     setLocationError({
-      message: 'Kontrol lokasi browser juga belum mendapat koordinat. Periksa izin lokasi aplikasi browser pada perangkat.',
+      message: 'Tombol lokasi browser belum mendapat koordinat. Periksa izin lokasi browser pada perangkat lalu coba lagi.',
       diagnostic: `Kontrol browser: kode ${error.code}; pesan: ${error.message || '-'}`,
     });
   };
@@ -192,16 +194,17 @@ export function AktivitasPage() {
               <p className="mt-2 max-w-sm text-sm leading-relaxed text-slate-500">
                 Izinkan lokasi perangkat untuk memulai aktivitas dan mengaktifkan tracking selama aktivitas berlangsung.
               </p>
-              {nativeLocationSupported && !starting && (
+              {useBrowserStart ? (
                 <div className="mt-6 flex w-full flex-col items-center rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
-                  <p className="text-xs font-semibold leading-relaxed text-slate-700">Gunakan tombol lokasi bawaan browser untuk memulai aktivitas.</p>
-                  <BrowserLocationRetry onPosition={startFromBrowserControl} onError={onBrowserControlError} />
-                  <p className="mt-2 text-[11px] text-slate-500">Aktivitas dimulai otomatis setelah koordinat diterima.</p>
+                  <p className="text-sm font-bold text-slate-900">Mulai Aktivitas</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">Tekan tombol lokasi di bawah. Aktivitas dimulai otomatis setelah koordinat diterima.</p>
+                  <BrowserLocationStart onPosition={startFromBrowserControl} onError={onBrowserControlError} />
                 </div>
+              ) : (
+                <Button size="lg" icon="route" className="mt-6 min-w-[220px]" loading={starting} onClick={start}>
+                  Mulai Aktivitas
+                </Button>
               )}
-              <Button size="lg" icon="route" className="mt-4 min-w-[220px]" loading={starting} onClick={start}>
-                Mulai Aktivitas
-              </Button>
               {starting && (
                 <div className="mt-3 flex flex-col items-center gap-2" role="status">
                   <p className="text-xs text-slate-600">Menunggu posisi asli perangkat hingga 40 detik{locationProgress ? ` · percobaan ${locationProgress}` : ''}…</p>
