@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData, errorText } from '../hooks/useData';
@@ -15,6 +15,34 @@ import { productById } from '../services/inventory';
 
 const RESULTS: VisitResult[] = ['Berhasil Menjual', 'Toko Tutup', 'Pemilik Tidak Ada', 'Tidak Ingin Membeli', 'Stok Masih Tersedia', 'Alasan Lainnya'];
 
+type BrowserLocationControl = HTMLElement & {
+  position?: GeolocationPosition | null;
+  error?: GeolocationPositionError | null;
+};
+
+function BrowserLocationRetry({ onPosition, onError }: {
+  onPosition: (position: GeolocationPosition) => void;
+  onError: (error: GeolocationPositionError) => void;
+}) {
+  const ref = useRef<BrowserLocationControl | null>(null);
+  useEffect(() => {
+    const control = ref.current;
+    if (!control) return;
+    const handleLocation = () => {
+      if (control.position) onPosition(control.position);
+      else if (control.error) onError(control.error);
+    };
+    control.addEventListener('location', handleLocation);
+    return () => control.removeEventListener('location', handleLocation);
+  }, [onPosition, onError]);
+  return createElement('geolocation', {
+    ref,
+    className: 'mt-3 inline-block rounded-xl bg-navy-900 px-5 py-3 text-sm font-semibold text-white',
+    'aria-label': 'Izinkan lokasi dan mulai aktivitas',
+    accuracymode: 'precise',
+  });
+}
+
 // ---------- AKTIVITAS KERJA (SALESMAN) ----------
 export function AktivitasPage() {
   const { salesmanId } = useAuth();
@@ -28,6 +56,7 @@ export function AktivitasPage() {
   const [tab, setTab] = useState<'aktivitas' | 'riwayat'>('aktivitas');
   const [starting, setStarting] = useState(false);
   const [locationError, setLocationError] = useState<{ message: string; diagnostic: string } | null>(null);
+  const nativeLocationSupported = typeof window !== 'undefined' && 'HTMLGeolocationElement' in window;
   const [now, setNow] = useState(Date.now());
   const active = salesmanId ? getActiveSession(salesmanId) : null;
   useEffect(() => {
@@ -58,6 +87,29 @@ export function AktivitasPage() {
     } finally {
       setStarting(false);
     }
+  };
+
+  const startFromBrowserControl = async (position: GeolocationPosition) => {
+    if (starting) return;
+    setStarting(true);
+    setLocationError(null);
+    try {
+      await startActivity(position);
+      toast.success('Aktivitas dimulai', 'Lokasi diperoleh langsung dari kontrol browser.');
+    } catch (e) {
+      const message = errorText(e);
+      setLocationError({ message, diagnostic: e instanceof GeoAccessError ? e.diagnostic : '' });
+      toast.error('Gagal memulai aktivitas', message);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const onBrowserControlError = (error: GeolocationPositionError) => {
+    setLocationError({
+      message: 'Kontrol lokasi browser juga belum mendapat koordinat. Periksa izin lokasi aplikasi browser pada perangkat.',
+      diagnostic: `Kontrol browser: kode ${error.code}; pesan: ${error.message || '-'}`,
+    });
   };
 
   const stop = async () => {
@@ -135,6 +187,12 @@ export function AktivitasPage() {
                   <p className="font-semibold">Lokasi belum bisa diakses</p>
                   <p className="mt-1">{locationError.message}</p>
                   {locationError.diagnostic && <p className="mt-2 break-words rounded-lg bg-white/70 p-2 font-mono text-[11px] text-slate-700">{locationError.diagnostic}</p>}
+                  {nativeLocationSupported && (
+                    <div className="mt-3 border-t border-rose-200 pt-3">
+                      <p>Coba izinkan ulang melalui tombol lokasi bawaan browser:</p>
+                      <BrowserLocationRetry onPosition={startFromBrowserControl} onError={onBrowserControlError} />
+                    </div>
+                  )}
                 </div>
               )}
               <p className="mt-4 text-[11px] text-slate-400">Lokasi perangkat wajib diizinkan. Gunakan HTTPS atau localhost; aktivitas tidak dimulai jika posisi belum tersedia.</p>

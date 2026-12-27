@@ -81,12 +81,17 @@ export function lastPoint(sessionId: string): TrackPoint | undefined {
   return pts[pts.length - 1];
 }
 
-export async function startActivity(): Promise<{ session: WorkSession; source: 'GPS' | 'SIMULASI' }> {
+export async function startActivity(browserPosition?: GeolocationPosition): Promise<{ session: WorkSession; source: 'GPS' | 'SIMULASI' }> {
   const actor = requirePerm('aktivitas');
   const salesmanId = getSalesmanIdFor(actor);
   if (!salesmanId) throw new BizError('Akun Anda tidak terhubung dengan data salesman.');
   if (getActiveSession(salesmanId)) throw new BizError('Aktivitas sudah berjalan.');
-  const pos = await getRequiredGeo();
+  const pos = browserPosition
+    ? { lat: browserPosition.coords.latitude, lng: browserPosition.coords.longitude }
+    : await getRequiredGeo();
+  if (!Number.isFinite(pos.lat) || !Number.isFinite(pos.lng) || Math.abs(pos.lat) > 90 || Math.abs(pos.lng) > 180) {
+    throw new BizError('Koordinat yang diterima browser tidak valid. Coba akses lokasi lagi.');
+  }
   const source = 'GPS';
   const startAt = nowIso();
   const sessionId = generateId('WS');
