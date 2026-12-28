@@ -21,7 +21,7 @@ export interface SaleInput {
   payments: { amount: number; method: PaymentMethod; note: string; proof: Proof | null }[];
   notes: string;
   visitId?: string | null;
-  visit?: { note: string; lat: number | null; lng: number | null; photoId?: string | null };
+  visit?: { note: string; lat: number | null; lng: number | null; photoIds: string[] };
 }
 
 // ---------- TRANSAKSI PENJUALAN ----------

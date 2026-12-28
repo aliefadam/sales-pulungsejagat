@@ -208,7 +208,9 @@ export function DataTable<T>({
             ))}
           </div>
 
-          <Pagination page={safePage} pageCount={pageCount} onChange={setPage} total={filtered.length} pageSize={pageSize} />
+          <div className="px-4 pb-2 pt-1 sm:px-5">
+            <Pagination page={safePage} pageCount={pageCount} onChange={setPage} total={filtered.length} pageSize={pageSize} />
+          </div>
         </>
       )}
     </div>

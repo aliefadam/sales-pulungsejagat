@@ -18,7 +18,8 @@ class VisitController extends Controller
             'outletId' => ['required', 'string'],
             'result' => ['required', 'in:Toko Tutup,Pemilik Tidak Ada,Tidak Ingin Membeli,Stok Masih Tersedia,Alasan Lainnya'],
             'note' => ['required', 'string', 'min:5', 'max:2000'],
-            'photoId' => ['required', 'string', 'regex:/^[A-Za-z0-9]+$/'],
+            'photoIds' => ['required', 'array', 'min:1', 'max:3'],
+            'photoIds.*' => ['required', 'string', 'regex:/^[A-Za-z0-9]+$/', 'distinct'],
             'lat' => ['nullable', 'numeric', 'between:-90,90'],
             'lng' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
@@ -33,9 +34,10 @@ class VisitController extends Controller
             throw ValidationException::withMessages(['outletId' => 'Outlet tidak tersedia untuk salesman ini.']);
         }
 
-        $photoId = $input['photoId'];
-        $exists = collect(['jpg', 'png', 'webp'])->contains(fn ($ext) => Storage::disk('local')->exists('visit-photos/'.$photoId.'.'.$ext));
-        if (! $exists) throw ValidationException::withMessages(['photoId' => 'Foto kunjungan tidak ditemukan.']);
+        foreach ($input['photoIds'] as $photoId) {
+            $exists = collect(['jpg', 'png', 'webp'])->contains(fn ($ext) => Storage::disk('local')->exists('visit-photos/'.$photoId.'.'.$ext));
+            if (! $exists) throw ValidationException::withMessages(['photoIds' => 'Salah satu foto kunjungan tidak ditemukan.']);
+        }
 
         $now = now()->toISOString();
         $id = 'VST-'.Str::upper(Str::ulid());
@@ -45,7 +47,7 @@ class VisitController extends Controller
             'lat' => $input['lat'] ?? ($outlet['lat'] ?? null),
             'lng' => $input['lng'] ?? ($outlet['lng'] ?? null),
             'result' => $input['result'], 'note' => trim($input['note']),
-            'saleId' => null, 'photoId' => $photoId,
+            'saleId' => null, 'photoId' => $input['photoIds'][0], 'photoIds' => $input['photoIds'],
         ];
         AppRecord::create(['collection' => 'app_visits', 'record_id' => $id, 'payload' => $visit]);
 

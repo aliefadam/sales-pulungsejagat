@@ -250,6 +250,7 @@ export type VisitResult =
 
 export interface Visit extends Base {
   photoId?: string | null;
+  photoIds?: string[];
   outletId: string;
   salesmanId: string;
   date: string;

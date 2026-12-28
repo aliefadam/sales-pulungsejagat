@@ -259,11 +259,11 @@ export function markAllNotificationsRead(user: User | null) {
 export function generateNo(prefix: string, date: string, key: string, field = 'no'): string {
   const base = `${prefix}-${date.replace(/-/g, '')}-`;
   const rows = getData<any>(key);
-  let n = rows.filter((r) => String(r[field] || '').startsWith(base)).length + 1;
-  let no = base + String(n).padStart(4, '0');
-  while (rows.some((r) => r[field] === no)) {
-    n++;
-    no = base + String(n).padStart(4, '0');
-  }
-  return no;
+  const max = rows.reduce((current, row) => {
+    const no = String(row[field] ?? '');
+    if (!no.startsWith(base)) return current;
+    const suffix = no.slice(base.length);
+    return /^\d+$/.test(suffix) ? Math.max(current, Number(suffix)) : current;
+  }, 0);
+  return base + String(max + 1).padStart(4, '0');
 }

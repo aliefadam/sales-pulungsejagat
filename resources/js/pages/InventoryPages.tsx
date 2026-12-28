@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData, errorText } from '../hooks/useData';
 import { KEYS } from '../lib/storage';
@@ -419,11 +420,11 @@ function ReceiptConfirm({
 // ---------- PERMINTAAN STOK ----------
 export function PermintaanPage() {
   const { user } = useAuth();
-  if (user?.role === 'salesman') return <SalesmanRequests />;
+  if (user?.role === 'salesman') return <Navigate to="/inventory/stok-saya" replace />;
   return <WarehouseQueue />;
 }
 
-function SalesmanRequests() {
+function SalesmanHandoverHistory() {
   const { salesmanId } = useAuth();
   const products = useProducts();
   const requests = useData<StockRequest>(KEYS.stockRequests);
@@ -431,16 +432,16 @@ function SalesmanRequests() {
   const mine = requests.filter((r) => r.salesmanId === salesmanId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const columns: Column<StockRequest>[] = [
-    { key: 'no', header: 'No. Permintaan', cell: (r) => <div><p className="font-mono text-xs font-semibold">{r.no}</p><p className="text-[11px] text-slate-500">{fmtDateTime(r.createdAt)}</p></div> },
+    { key: 'no', header: 'No. Pencatatan', cell: (r) => <div><p className="font-mono text-xs font-semibold">{r.no}</p><p className="text-[11px] text-slate-500">{fmtDateTime(r.createdAt)}</p></div> },
     { key: 'produk', header: 'Produk', cell: (r) => <span className="text-xs text-slate-600">{r.items.map((i) => pName(products, i.productId)).join(', ')}</span> },
-    { key: 'diminta', header: 'Tercatat', align: 'right', cell: (r) => <span className="font-semibold">{angka(r.items.reduce((s, i) => s + i.requestedPack, 0))} pack</span> },
-    { key: 'disiapkan', header: 'Diserahkan', align: 'right', cell: (r) => <span>{r.items.some((i) => i.issuedPack !== null) ? `${angka(r.items.reduce((s, i) => s + (i.issuedPack ?? 0), 0))} pack` : '-'}</span> },
+    { key: 'disiapkan', header: 'Jumlah Diserahkan', align: 'right', cell: (r) => <span className="font-semibold">{r.items.some((i) => i.issuedPack !== null) ? `${angka(r.items.reduce((s, i) => s + (i.issuedPack ?? 0), 0))} pack` : '-'}</span> },
     { key: 'status', header: 'Status', cell: (r) => <StatusBadge status={r.status} /> },
   ];
 
   return (
-    <>
-      <PageHeader title="Barang Bawaan Saya" subtitle="Barang yang diserahkan Finance langsung tercatat sebagai stok Anda. Tidak diperlukan konfirmasi tambahan." />
+    <section className="mt-7" aria-labelledby="riwayat-penyerahan-title">
+      <h2 id="riwayat-penyerahan-title" className="text-lg font-bold text-slate-900">Riwayat penyerahan barang</h2>
+      <p className="mb-4 mt-1 text-sm text-slate-500">Catatan barang yang diserahkan Finance kepada Anda. Jumlah ini sudah tercermin dalam stok saat ini.</p>
       <DataTable
         rows={mine}
         columns={columns}
@@ -449,7 +450,7 @@ function SalesmanRequests() {
         mobileSubtitle={(r) => fmtDateTime(r.createdAt)}
         mobileBadge={(r) => <StatusBadge status={r.status} />}
         searchFields={(r) => `${r.no} ${r.status} ${r.items.map((i) => pName(products, i.productId)).join(' ')}`}
-        searchPlaceholder="Cari no. permintaan atau produk..."
+        searchPlaceholder="Cari no. pencatatan atau produk..."
         onRefresh={() => {}}
         onRowClick={(r) => setDetail(r)}
         actions={(r) => [
@@ -458,8 +459,8 @@ function SalesmanRequests() {
         emptyTitle="Belum ada barang bawaan"
         emptyDesc="Barang yang dicatat Finance untuk Anda akan tampil di sini."
       />
-      {detail && <RequestDetail request={requests.find((r) => r.id === detail.id) ?? detail} onClose={() => setDetail(null)} />}
-    </>
+      {detail && <RequestDetail request={requests.find((r) => r.id === detail.id) ?? detail} onClose={() => setDetail(null)} salesmanView />}
+    </section>
   );
 }
 
@@ -546,7 +547,7 @@ function RequestForm({ onClose }: { onClose: () => void }) {
   );
 }
 
-function RequestDetail({ request, onClose }: { request: StockRequest; onClose: () => void }) {
+function RequestDetail({ request, onClose, salesmanView = false }: { request: StockRequest; onClose: () => void; salesmanView?: boolean }) {
   const products = useProducts();
   const directIssue = request.id.startsWith('ISS-');
   const steps = directIssue ? [
@@ -579,9 +580,9 @@ function RequestDetail({ request, onClose }: { request: StockRequest; onClose: (
             <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-4 py-2.5">Produk</th>
-                <th className="px-4 py-2.5 text-right">Tercatat</th>
+                {!directIssue && <th className="px-4 py-2.5 text-right">Tercatat</th>}
                 <th className="px-4 py-2.5 text-right">Diserahkan</th>
-                <th className="px-4 py-2.5 text-right">Stok Gudang</th>
+                {!salesmanView && <th className="px-4 py-2.5 text-right">Stok Gudang</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -590,9 +591,9 @@ function RequestDetail({ request, onClose }: { request: StockRequest; onClose: (
                 return (
                   <tr key={i.productId}>
                     <td className="px-4 py-2.5 font-semibold text-slate-800">{p ? `${p.brand} ${p.variant}` : i.productId}</td>
-                    <td className="px-4 py-2.5 text-right">{qtyLabel(i.requestedPack, p)}</td>
+                    {!directIssue && <td className="px-4 py-2.5 text-right">{qtyLabel(i.requestedPack, p)}</td>}
                     <td className="px-4 py-2.5 text-right font-bold">{i.issuedPack !== null ? qtyLabel(i.issuedPack, p) : '-'}</td>
-                    <td className="px-4 py-2.5 text-right text-xs text-slate-500">{p ? qtyLabel(getWarehouseQty(p.id), p) : '-'}</td>
+                    {!salesmanView && <td className="px-4 py-2.5 text-right text-xs text-slate-500">{p ? qtyLabel(getWarehouseQty(p.id), p) : '-'}</td>}
                   </tr>
                 );
               })}
@@ -1017,6 +1018,7 @@ export function StokSayaPage() {
     });
   const totalQty = data.reduce((s, d) => s + d.qty, 0);
   const totalAvail = data.reduce((s, d) => s + d.tersedia, 0);
+  const hasReservedStock = data.some((d) => d.tersedia !== d.qty);
   const columns: Column<(typeof data)[number]>[] = [
     { key: 'produk', header: 'Produk', cell: (d) => <div><p className="font-semibold text-slate-900">{d.p.brand} {d.p.variant}</p><p className="font-mono text-[11px] text-slate-500">{d.p.sku}</p></div> },
     { key: 'awal', header: 'Stok Awal Hari Ini', align: 'right', cell: (d) => <span>{d.awal}</span> },
@@ -1024,15 +1026,17 @@ export function StokSayaPage() {
     { key: 'terjual', header: 'Terjual', align: 'right', cell: (d) => <span className="font-semibold text-rose-600">-{d.terjual}</span> },
     { key: 'kembali', header: 'Kembali', align: 'right', cell: (d) => <span className="font-semibold text-navy-700">-{d.kembali}</span> },
     { key: 'qty', header: 'Stok Saat Ini', align: 'right', cell: (d) => <span className="font-bold">{d.qty}</span> },
-    { key: 'tersedia', header: 'Tersedia Dijual', align: 'right', cell: (d) => <div className="text-right"><span className="font-extrabold text-slate-900">{d.tersedia}</span>{d.pending > 0 && <p className="text-[10px] text-amber-600">{d.pending} menunggu gudang</p>}</div> },
+    ...(hasReservedStock ? [{ key: 'tersedia', header: 'Tersedia Dijual', align: 'right' as const, cell: (d: (typeof data)[number]) => <div className="text-right"><span className="font-extrabold text-slate-900">{d.tersedia}</span>{d.pending > 0 && <p className="text-[10px] text-amber-600">{d.pending} dialokasikan untuk pengembalian</p>}</div> }] : []),
   ];
   return (
     <>
-      <PageHeader title="Stok Saya" subtitle="Stok yang Anda bawa dari gudang. Penjualan mengurangi stok; pengembalian mengurangi stok setelah diverifikasi gudang." />
+      <PageHeader title="Stok Dibawa" subtitle="Lihat stok yang masih Anda bawa dan riwayat barang yang diserahkan Finance. Penjualan serta pengembalian mengurangi saldo stok." />
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
         <StatCard label="Total Stok Dibawa" value={`${angka(totalQty)} pack`} icon="cube" tone="primary" hint={`${qtyLabel(totalQty, undefined)}`} />
-        <StatCard label="Tersedia untuk Dijual" value={`${angka(totalAvail)} pack`} icon="check-circle" tone="success" />
+        {hasReservedStock && <StatCard label="Tersedia untuk Dijual" value={`${angka(totalAvail)} pack`} icon="check-circle" tone="success" />}
       </div>
+      <h2 className="mb-1 text-lg font-bold text-slate-900">Saldo stok saat ini</h2>
+      <p className="mb-4 text-sm text-slate-500">Jumlah stok per produk setelah penyerahan, penjualan, dan pengembalian.</p>
       <DataTable
         rows={data}
         columns={columns}
@@ -1048,6 +1052,7 @@ export function StokSayaPage() {
         emptyDesc="Barang yang diserahkan dan dicatat Finance akan tampil di sini."
       />
       {card && <StockCardModal productId={card} location="SALESMAN" salesmanId={salesmanId} onClose={() => setCard(null)} />}
+      <SalesmanHandoverHistory />
     </>
   );
 }

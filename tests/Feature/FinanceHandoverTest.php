@@ -36,6 +36,8 @@ class FinanceHandoverTest extends TestCase
         $this->assertSame(20, AppRecord::where('collection', 'app_warehouse_stock')->first()->payload['qtyPack']);
         $this->assertSame('Approved', AppRecord::where('collection', 'app_deposits')->first()->payload['status']);
         $this->assertSame('Confirmed', AppRecord::where('collection', 'app_stock_returns')->first()->payload['status']);
+        $this->assertMatchesRegularExpression('/^STR-\d{8}-0001$/', AppRecord::where('collection', 'app_deposits')->first()->payload['no']);
+        $this->assertMatchesRegularExpression('/^RTN-\d{8}-0001$/', AppRecord::where('collection', 'app_stock_returns')->first()->payload['no']);
         $this->assertSame(2, AppRecord::where('collection', 'app_stock_movements')->count());
         $this->assertSame(1, AppRecord::where('collection', 'app_finance_handovers')->count());
     }

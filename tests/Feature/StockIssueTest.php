@@ -44,4 +44,16 @@ class StockIssueTest extends TestCase
         $this->assertSame(0, AppRecord::where('collection', 'app_stock_requests')->count());
         $this->assertSame(0, AppRecord::where('collection', 'app_stock_movements')->count());
     }
+
+    public function test_stock_issue_numbers_are_sequential(): void
+    {
+        $this->actingAs($this->prepareRecords());
+        $input = ['salesmanId' => 'SLS-1', 'items' => [['productId' => 'PRD-1', 'requestedPack' => 5]]];
+        $first = $this->postJson('/api/stock-issues', $input)->assertCreated()->json('data.no');
+        $second = $this->postJson('/api/stock-issues', $input)->assertCreated()->json('data.no');
+
+        $date = now('Asia/Jakarta')->format('Ymd');
+        $this->assertSame("ISS-{$date}-0001", $first);
+        $this->assertSame("ISS-{$date}-0002", $second);
+    }
 }

@@ -54,8 +54,7 @@ const NAV: NavSection[] = [
       { label: 'Pengeluaran Stok', to: '/inventory/pengeluaran', icon: 'truck-side', perm: 'pengeluaran.lihat' },
       { label: 'Pengembalian Stok', to: '/inventory/pengembalian', icon: 'undo', perm: 'pengembalian.verifikasi' },
       { label: 'Stock Movement', to: '/inventory/movement', icon: 'exchange', perm: 'movement.lihat' },
-      { label: 'Pengambilan Stok', to: '/inventory/permintaan', icon: 'clipboard-list', perm: 'permintaan.ajukan', only: ['salesman'] },
-      { label: 'Stok Saya', to: '/inventory/stok-saya', icon: 'cube', perm: 'stok.saya', only: ['salesman'] },
+      { label: 'Stok Dibawa', to: '/inventory/stok-saya', icon: 'cube', perm: 'stok.saya', only: ['salesman'] },
     ],
   },
   {
@@ -71,7 +70,7 @@ const NAV: NavSection[] = [
   {
     title: 'Keuangan',
     items: [
-      { label: 'Setoran Salesman', to: '/setoran', icon: 'money-bill-wave', perm: 'setoran.lihat' },
+      { label: 'Setoran Salesman', to: '/setoran', icon: 'money-bill-wave', perm: 'setoran.lihat', except: ['finance'] },
       { label: 'Daily Closing Sales', to: '/finance-closing', icon: 'badge-check', perm: 'closing.finance' },
       { label: 'Rekonsiliasi', to: '/rekonsiliasi', icon: 'list-check', perm: 'rekonsiliasi' },
     ],
@@ -111,7 +110,7 @@ const CRUMBS: Record<string, string> = {
   pengeluaran: 'Pengeluaran Stok',
   pengembalian: 'Pengembalian Stok',
   movement: 'Stock Movement',
-  'stok-saya': 'Stok Saya',
+  'stok-saya': 'Stok Dibawa',
   penjualan: 'Penjualan',
   pembayaran: 'Pembayaran',
   piutang: 'Piutang',
@@ -136,7 +135,10 @@ function isVisible(item: NavItem, user: User | null): boolean {
 }
 
 function visibleSections(user: User | null) {
-  return NAV.map((s) => ({ ...s, items: s.items.filter((i) => isVisible(i, user)) })).filter((s) => s.items.length > 0);
+  return NAV
+    .filter((section) => user?.role !== 'supervisor' || !['Inventory', 'Keuangan'].includes(section.title))
+    .map((section) => ({ ...section, items: section.items.filter((item) => isVisible(item, user)) }))
+    .filter((section) => section.items.length > 0);
 }
 
 // Pelacak GPS: berjalan selama aktivitas aktif (selama aplikasi terbuka di browser).
@@ -451,8 +453,8 @@ function SalesmanBottomNav({ activeTo, onMenu }: { activeTo: string | null; onMe
   const items = [
     { label: 'Beranda', to: '/', icon: 'home' },
     { label: 'Aktivitas', to: '/aktivitas', icon: 'route' },
+    { label: 'Kunjungan', to: '/kunjungan', icon: 'marker', highlight: true },
     { label: 'Outlet', to: '/outlet', icon: 'shop' },
-    { label: 'Penjualan', to: '/penjualan', icon: 'receipt' },
   ];
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
@@ -460,9 +462,9 @@ function SalesmanBottomNav({ activeTo, onMenu }: { activeTo: string | null; onMe
         {items.map((it) => {
           const active = activeTo === it.to;
           return (
-            <Link key={it.to} to={it.to} className={cx('flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold transition', active ? 'text-navy-800' : 'text-slate-400')}>
-              <span className={cx('grid h-8 w-12 place-items-center rounded-full transition', active ? 'bg-navy-100' : '')}>
-                <Icon name={it.icon} className="text-[16px]" />
+            <Link key={it.to} to={it.to} aria-current={active ? 'page' : undefined} className={cx('flex min-w-0 flex-col items-center gap-1 py-2.5 text-[10px] font-semibold transition', it.highlight ? '-mt-4 text-navy-800' : active ? 'text-navy-800' : 'text-slate-400')}>
+              <span className={cx('grid place-items-center rounded-full transition', it.highlight ? 'h-12 w-12 bg-navy-800 text-white shadow-lg shadow-navy-900/20 ring-4 ring-white' : 'h-8 w-12', !it.highlight && active && 'bg-navy-100')}>
+                <Icon name={it.icon} className={it.highlight ? 'text-[20px]' : 'text-[16px]'} />
               </span>
               {it.label}
             </Link>

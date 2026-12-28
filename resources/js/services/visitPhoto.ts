@@ -1,6 +1,8 @@
 import axios from 'axios';
+import type { Visit } from '../types';
 
 export const visitPhotoUrl = (id: string) => `/api/visit-photos/${encodeURIComponent(id)}`;
+export const visitPhotoIds = (visit: Pick<Visit, 'photoId' | 'photoIds'>): string[] => visit.photoIds?.length ? visit.photoIds : visit.photoId ? [visit.photoId] : [];
 
 export async function uploadVisitPhoto(file: File): Promise<string> {
   const body = new FormData();

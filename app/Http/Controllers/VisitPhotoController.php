@@ -29,7 +29,9 @@ class VisitPhotoController extends Controller
 
     public function show(Request $request, string $id): BinaryFileResponse
     {
-        $visit = AppRecord::query()->where('collection', 'app_visits')->where('payload->photoId', $id)->first();
+        $visit = AppRecord::query()->where('collection', 'app_visits')
+            ->where(fn ($query) => $query->where('payload->photoId', $id)->orWhereJsonContains('payload->photoIds', $id))
+            ->first();
         abort_unless($visit, 404);
 
         $user = $request->user();

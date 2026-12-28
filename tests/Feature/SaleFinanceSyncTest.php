@@ -49,6 +49,8 @@ class SaleFinanceSyncTest extends TestCase
 
         $this->assertSame(4, AppRecord::where('collection', 'app_salesman_stock')->first()->payload['qtyPack']);
         $this->assertSame(121000, AppRecord::where('collection', 'app_payments')->first()->payload['amount']);
+        $this->assertMatchesRegularExpression('/^INV-\d{8}-0001$/', AppRecord::where('collection', 'app_sales')->first()->payload['no']);
+        $this->assertMatchesRegularExpression('/^PAY-\d{8}-0001$/', AppRecord::where('collection', 'app_payments')->first()->payload['no']);
         $this->assertSame(-11, AppRecord::where('collection', 'app_stock_movements')->first()->payload['delta']);
 
         $finance = User::factory()->create(['username' => 'finance-sync', 'role' => 'finance', 'active' => true]);
@@ -82,12 +84,13 @@ class SaleFinanceSyncTest extends TestCase
     {
         Storage::fake('local');
         Storage::disk('local')->put('visit-photos/PHOTO1.jpg', 'photo');
+        Storage::disk('local')->put('visit-photos/PHOTO1B.jpg', 'photo');
         $response = $this->actingAs($this->prepareRecords())
             ->postJson('/api/sales', [
                 'outletId' => 'OUT-1',
                 'items' => [['productId' => 'PRD-1', 'unit' => 'pack', 'qty' => 2]],
                 'payments' => [['amount' => 11000, 'method' => 'Cash']],
-                'visit' => ['note' => 'Kunjungan pagi', 'lat' => -7.2517, 'lng' => 112.6482, 'photoId' => 'PHOTO1'],
+                'visit' => ['note' => 'Kunjungan pagi', 'lat' => -7.2517, 'lng' => 112.6482, 'photoIds' => ['PHOTO1', 'PHOTO1B']],
             ])
             ->assertCreated();
 
@@ -96,6 +99,7 @@ class SaleFinanceSyncTest extends TestCase
         $this->assertSame($visit['id'], $sale['visitId']);
         $this->assertSame($sale['id'], $visit['saleId']);
         $this->assertSame('Berhasil Menjual', $visit['result']);
+        $this->assertSame(['PHOTO1', 'PHOTO1B'], $visit['photoIds']);
         $this->assertSame(-7.2517, $visit['lat']);
         $this->assertSame(13, AppRecord::where('collection', 'app_salesman_stock')->first()->payload['qtyPack']);
     }
@@ -109,7 +113,7 @@ class SaleFinanceSyncTest extends TestCase
                 'outletId' => 'OUT-1',
                 'items' => [['productId' => 'PRD-1', 'unit' => 'slop', 'qty' => 2]],
                 'payments' => [],
-                'visit' => ['note' => '', 'lat' => -7.2517, 'lng' => 112.6482, 'photoId' => 'PHOTO2'],
+                'visit' => ['note' => '', 'lat' => -7.2517, 'lng' => 112.6482, 'photoIds' => ['PHOTO2']],
             ])
             ->assertUnprocessable();
 
@@ -129,16 +133,19 @@ class SaleFinanceSyncTest extends TestCase
 
         $this->assertNotEmpty($photoId);
         Storage::disk('local')->assertExists('visit-photos/'.$photoId.'.jpg');
+        $secondPhotoId = $this->post('/api/visit-photos', ['photo' => UploadedFile::fake()->image('kedua.jpg', 400, 300)], ['Accept' => 'application/json'])
+            ->assertCreated()->json('data.id');
 
         $this->postJson('/api/sales', [
             'outletId' => 'OUT-1',
             'items' => [['productId' => 'PRD-1', 'unit' => 'pack', 'qty' => 1]],
             'payments' => [],
-            'visit' => ['note' => '', 'lat' => -7.2517, 'lng' => 112.6482, 'photoId' => $photoId],
+            'visit' => ['note' => '', 'lat' => -7.2517, 'lng' => 112.6482, 'photoIds' => [$photoId, $secondPhotoId]],
         ])->assertCreated();
 
-        $this->assertSame($photoId, AppRecord::where('collection', 'app_visits')->first()->payload['photoId']);
+        $this->assertSame([$photoId, $secondPhotoId], AppRecord::where('collection', 'app_visits')->first()->payload['photoIds']);
         $this->get('/api/visit-photos/'.$photoId)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->get('/api/visit-photos/'.$secondPhotoId)->assertOk();
 
         $otherSalesman = User::factory()->create(['username' => 'other-sales', 'role' => 'salesman', 'active' => true]);
         $this->actingAs($otherSalesman)->get('/api/visit-photos/'.$photoId)->assertForbidden();
@@ -150,13 +157,20 @@ class SaleFinanceSyncTest extends TestCase
         $this->actingAs($this->prepareRecords());
         $photoId = $this->post('/api/visit-photos', ['photo' => UploadedFile::fake()->image('outlet.jpg')], ['Accept' => 'application/json'])
             ->assertCreated()->json('data.id');
+        $secondPhotoId = $this->post('/api/visit-photos', ['photo' => UploadedFile::fake()->image('outlet-2.jpg')], ['Accept' => 'application/json'])
+            ->assertCreated()->json('data.id');
+        $thirdPhotoId = $this->post('/api/visit-photos', ['photo' => UploadedFile::fake()->image('outlet-3.jpg')], ['Accept' => 'application/json'])
+            ->assertCreated()->json('data.id');
 
         $this->postJson('/api/visits', [
             'outletId' => 'OUT-1', 'result' => 'Toko Tutup',
-            'note' => 'Toko tutup sore hari', 'photoId' => $photoId,
+            'note' => 'Toko tutup sore hari', 'photoIds' => [$photoId, $secondPhotoId, $thirdPhotoId],
         ])->assertCreated();
 
+        $this->assertSame([$photoId, $secondPhotoId, $thirdPhotoId], AppRecord::where('collection', 'app_visits')->first()->payload['photoIds']);
         $this->get('/api/visit-photos/'.$photoId)->assertOk();
+        $this->get('/api/visit-photos/'.$secondPhotoId)->assertOk();
+        $this->get('/api/visit-photos/'.$thirdPhotoId)->assertOk();
     }
 
     public function test_visit_photo_is_required_for_both_visit_flows(): void
@@ -164,17 +178,36 @@ class SaleFinanceSyncTest extends TestCase
         $this->actingAs($this->prepareRecords());
         $this->postJson('/api/visits', [
             'outletId' => 'OUT-1', 'result' => 'Toko Tutup', 'note' => 'Toko tutup sore hari',
-        ])->assertUnprocessable()->assertJsonValidationErrors('photoId');
+        ])->assertUnprocessable()->assertJsonValidationErrors('photoIds');
 
         $this->postJson('/api/sales', [
             'outletId' => 'OUT-1',
             'items' => [['productId' => 'PRD-1', 'unit' => 'pack', 'qty' => 1]],
             'payments' => [],
             'visit' => ['note' => 'Kunjungan pagi'],
-        ])->assertUnprocessable()->assertJsonValidationErrors('visit.photoId');
+        ])->assertUnprocessable()->assertJsonValidationErrors('visit.photoIds');
 
         $this->assertSame(0, AppRecord::where('collection', 'app_visits')->count());
         $this->assertSame(0, AppRecord::where('collection', 'app_sales')->count());
+    }
+
+    public function test_visit_rejects_more_than_three_photos(): void
+    {
+        $this->actingAs($this->prepareRecords());
+        $ids = ['P1', 'P2', 'P3', 'P4'];
+
+        $this->postJson('/api/visits', [
+            'outletId' => 'OUT-1', 'result' => 'Toko Tutup',
+            'note' => 'Toko tutup sore hari', 'photoIds' => $ids,
+        ])->assertUnprocessable()->assertJsonValidationErrors('photoIds');
+
+        $this->postJson('/api/sales', [
+            'outletId' => 'OUT-1',
+            'items' => [['productId' => 'PRD-1', 'unit' => 'pack', 'qty' => 1]],
+            'payments' => [], 'visit' => ['photoIds' => $ids],
+        ])->assertUnprocessable()->assertJsonValidationErrors('visit.photoIds');
+
+        $this->assertSame(0, AppRecord::where('collection', 'app_visits')->count());
     }
 
     public function test_finance_cannot_create_a_salesman_sale(): void

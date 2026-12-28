@@ -2,23 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from './ui';
 import { prepareVisitPhoto } from '../services/visitPhoto';
 
-export function VisitPhotoField({ value, onChange }: { value: File | null; onChange: (file: File | null) => void }) {
+export function VisitPhotoField({ value, onChange }: { value: File[]; onChange: (files: File[]) => void }) {
   const galleryRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<string[]>([]);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!value) {
-      setPreview(null);
-      return;
-    }
-    const url = URL.createObjectURL(value);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
+    const urls = value.map((file) => URL.createObjectURL(file));
+    setPreviews(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
   }, [value]);
 
   useEffect(() => {
@@ -37,6 +33,7 @@ export function VisitPhotoField({ value, onChange }: { value: File | null; onCha
   };
 
   const openCamera = async () => {
+    if (value.length >= 3) return;
     setError(null);
     if (!window.isSecureContext) {
       setError('Kamera memerlukan HTTPS atau localhost. Buka situs melalui HTTPS lalu coba lagi.');
@@ -71,15 +68,21 @@ export function VisitPhotoField({ value, onChange }: { value: File | null; onCha
       return;
     }
     closeCamera();
-    await pick(new File([blob], 'foto-kunjungan.jpg', { type: 'image/jpeg' }));
+    await pick([new File([blob], 'foto-kunjungan.jpg', { type: 'image/jpeg' })]);
   };
 
-  const pick = async (file: File | undefined) => {
-    if (!file) return;
+  const pick = async (files: File[]) => {
+    if (files.length === 0 || processing) return;
+    const remaining = 3 - value.length;
+    if (remaining <= 0) {
+      setError('Maksimal 3 foto kunjungan.');
+      return;
+    }
     setProcessing(true);
-    setError(null);
+    setError(files.length > remaining ? `Maksimal 3 foto. ${remaining} foto pertama akan ditambahkan.` : null);
     try {
-      onChange(await prepareVisitPhoto(file));
+      const prepared = await Promise.all(files.slice(0, remaining).map(prepareVisitPhoto));
+      onChange([...value, ...prepared]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Foto tidak dapat diproses.');
     } finally {
@@ -90,18 +93,19 @@ export function VisitPhotoField({ value, onChange }: { value: File | null; onCha
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2.5">
-        <Button type="button" variant="outline" icon="camera" loading={processing} onClick={() => { void openCamera(); }}>Kamera</Button>
-        <Button type="button" variant="secondary" icon="picture" disabled={processing} onClick={() => galleryRef.current?.click()}>Galeri</Button>
-        <input ref={galleryRef} type="file" accept="image/*" className="hidden" tabIndex={-1} aria-hidden="true" onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ''; }} />
+        <Button type="button" variant="outline" icon="camera" loading={processing} disabled={value.length >= 3} onClick={() => { void openCamera(); }}>Kamera</Button>
+        <Button type="button" variant="secondary" icon="picture" disabled={processing || value.length >= 3} onClick={() => galleryRef.current?.click()}>Galeri</Button>
+        <input ref={galleryRef} type="file" accept="image/*" multiple className="hidden" tabIndex={-1} aria-hidden="true" onChange={(event) => { void pick(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+        <span className="text-xs text-slate-500">{value.length}/3 foto</span>
       </div>
-      {preview && (
-        <div className="mt-3 flex w-fit items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2">
-          <img src={preview} alt="Pratinjau foto kunjungan" className="h-20 w-20 rounded-lg object-cover" />
-          <div className="min-w-0 pr-1">
-            <p className="text-xs font-semibold text-slate-700">Foto siap disimpan</p>
-            <p className="mt-0.5 text-[11px] text-slate-500">{Math.ceil((value?.size ?? 0) / 1024)} KB</p>
-            <button type="button" onClick={() => onChange(null)} className="mt-1 text-xs font-semibold text-rose-600 hover:underline">Hapus foto</button>
-          </div>
+      {previews.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2.5">
+          {previews.map((url, index) => (
+            <div key={url} className="relative rounded-xl border border-slate-200 bg-slate-50 p-1.5">
+              <img src={url} alt={`Pratinjau foto kunjungan ${index + 1}`} className="h-20 w-20 rounded-lg object-cover" />
+              <button type="button" onClick={() => onChange(value.filter((_, i) => i !== index))} aria-label={`Hapus foto ${index + 1}`} className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-rose-600 text-xs text-white shadow-sm hover:bg-rose-700">×</button>
+            </div>
+          ))}
         </div>
       )}
       {error && <p className="mt-2 text-xs font-medium text-rose-600" role="alert">{error}</p>}

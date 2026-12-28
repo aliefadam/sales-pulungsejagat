@@ -256,7 +256,7 @@ export function stopActivity(sessionId: string) {
 }
 
 // ---------- KUNJUNGAN OUTLET ----------
-export async function recordVisit(input: { outletId: string; result: VisitResult; note: string; photoId?: string | null }): Promise<Visit> {
+export async function recordVisit(input: { outletId: string; result: VisitResult; note: string; photoIds: string[] }): Promise<Visit> {
   const actor = requirePerm('kunjungan.catat');
   const salesmanId = getSalesmanIdFor(actor);
   if (!salesmanId) throw new BizError('Akun Anda tidak terhubung dengan data salesman.');
@@ -265,7 +265,7 @@ export async function recordVisit(input: { outletId: string; result: VisitResult
   if (outlet.salesmanId !== salesmanId) throw new BizError('Anda hanya dapat mencatat kunjungan ke outlet Anda.');
   if (outlet.status === 'Diarsipkan') throw new BizError('Outlet diarsipkan.');
   if (input.result !== 'Berhasil Menjual' && input.note.trim().length < 5) throw new BizError('Catatan / alasan kunjungan wajib diisi jika tidak ada penjualan.');
-  if (!input.photoId) throw new BizError('Foto kunjungan wajib diambil atau dipilih.');
+  if (input.photoIds.length < 1 || input.photoIds.length > 3) throw new BizError('Foto kunjungan wajib diisi, maksimal 3 foto.');
   const geo = await getGeo(4000);
   const response = await axios.post<{ data: Visit }>('/api/visits', {
     outletId: outlet.id,
@@ -273,7 +273,7 @@ export async function recordVisit(input: { outletId: string; result: VisitResult
     lng: geo?.lng ?? outlet.lng,
     result: input.result,
     note: input.note.trim(),
-    photoId: input.photoId,
+    photoIds: input.photoIds,
   });
   await hydrate();
   const row = response.data.data;

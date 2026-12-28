@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AppRecord;
+use App\Support\DocumentNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,11 +48,12 @@ class StockIssueController extends Controller
             }
 
             $now = now()->toISOString();
+            $date = now('Asia/Jakarta')->toDateString();
             $id = 'ISS-'.Str::upper(Str::ulid());
-            $number = 'ISS-'.now()->format('Ymd').'-'.Str::upper(Str::random(6));
+            $number = DocumentNumber::next('ISS', $date);
             $actor = $request->user();
             $payload = [
-                'id' => $id, 'createdAt' => $now, 'no' => $number, 'date' => now()->toDateString(),
+                'id' => $id, 'createdAt' => $now, 'no' => $number, 'date' => $date,
                 'salesmanId' => $input['salesmanId'], 'status' => 'Issued',
                 'items' => $items->map(fn ($item) => ['productId' => $item['productId'], 'requestedPack' => $item['requestedPack'], 'issuedPack' => $item['requestedPack']])->all(),
                 'notes' => trim($input['notes'] ?? ''), 'submittedAt' => $now,

@@ -8,6 +8,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { DatePicker, Field, Segmented, Select, TextArea, TextInput } from '../components/forms';
 import { BarChart, HorizontalBars, LeafletMap, type MapMarker } from '../components/charts';
 import { VisitPhotoField } from '../components/VisitPhotoField';
+import { VisitPhotoThumbnails } from '../components/VisitPhotoThumbnails';
 import { BrowserLocationControl, needsBrowserLocationControl } from '../components/BrowserLocationControl';
 import type { Outlet, Sale, Salesman, Territory, Visit, VisitResult, WorkSession, TrackPoint, Target, Product } from '../types';
 import { addDays, angka, fmtDate, fmtDateTime, fmtDuration, fmtTime, pct, rupiah, todayStr, relative, WEEKDAYS, parseDate } from '../lib/utils';
@@ -15,7 +16,7 @@ import { getSalesmanIdFor, getSettings } from '../services/core';
 import { GeoAccessError, getActiveSession, lastPoint, recordVisit, saveTarget, salesSlopOn, startActivity, stopActivity, targetFor, slopOfSales } from '../services/field';
 import { productById } from '../services/inventory';
 import { PenjualanBaruPage } from './SalesPages';
-import { uploadVisitPhoto, visitPhotoUrl } from '../services/visitPhoto';
+import { uploadVisitPhoto } from '../services/visitPhoto';
 
 const RESULTS: VisitResult[] = ['Berhasil Menjual', 'Toko Tutup', 'Pemilik Tidak Ada', 'Tidak Ingin Membeli', 'Stok Masih Tersedia', 'Alasan Lainnya'];
 
@@ -297,7 +298,7 @@ export function KunjunganPage() {
     ...(!isSalesman ? [{ key: 'sm', header: 'Salesman', cell: (v: Visit) => <span className="text-xs">{sName(v.salesmanId)}</span> } as Column<Visit>] : []),
     { key: 'hasil', header: 'Hasil', cell: (v: Visit) => <StatusBadge status={v.result} /> },
     { key: 'catatan', header: 'Catatan', hideMobile: true, cell: (v: Visit) => <span className="block max-w-[260px] truncate text-xs text-slate-500">{v.note || '-'}</span> },
-    { key: 'foto', header: 'Foto', cell: (v: Visit) => v.photoId ? <a href={visitPhotoUrl(v.photoId)} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} aria-label="Lihat foto kunjungan"><img src={visitPhotoUrl(v.photoId)} alt="Foto kunjungan" className="h-10 w-10 rounded-lg object-cover" /></a> : <span className="text-xs text-slate-400">-</span> },
+    { key: 'foto', header: 'Foto', cell: (v: Visit) => <VisitPhotoThumbnails visit={v} /> },
     { key: 'trx', header: 'Transaksi', cell: (v: Visit) => (v.saleId ? <Badge tone="success">Ada transaksi</Badge> : <span className="text-xs text-slate-400">Tidak ada</span>) },
   ];
 
@@ -368,7 +369,7 @@ export function KunjunganBaruPage() {
   const [outletId, setOutletId] = useState(outlets.some((o) => o.id === initialOutlet) ? initialOutlet! : outlets[0]?.id ?? '');
   const [result, setResult] = useState<VisitResult>('Berhasil Menjual');
   const [note, setNote] = useState('');
-  const [photo, setPhoto] = useState<File | null>(null);
+  const [photos, setPhotos] = useState<File[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -383,11 +384,11 @@ export function KunjunganBaruPage() {
     setErr(null);
     if (!outletId) return setErr('Pilih outlet.');
     if (needNote && note.trim().length < 5) return setErr('Alasan wajib diisi jika tidak ada penjualan.');
-    if (!photo) return requirePhoto();
+    if (photos.length === 0) return requirePhoto();
     setSaving(true);
     try {
-      const photoId = await uploadVisitPhoto(photo);
-      await recordVisit({ outletId, result, note, photoId });
+      const photoIds = await Promise.all(photos.map(uploadVisitPhoto));
+      await recordVisit({ outletId, result, note, photoIds });
       toast.success('Kunjungan tercatat', `${outlets.find((o) => o.id === outletId)?.name ?? ''} - ${result}`);
       navigate('/kunjungan');
     } catch (e) {
@@ -431,7 +432,7 @@ export function KunjunganBaruPage() {
           </div>
           <div id="visit-photo-field" className="mt-5 border-t border-slate-100 pt-5">
             <Field label="Foto kunjungan" required error={photoError}>
-              <VisitPhotoField value={photo} onChange={(file) => { setPhoto(file); setPhotoError(null); }} />
+              <VisitPhotoField value={photos} onChange={(files) => { setPhotos(files); setPhotoError(null); }} />
             </Field>
           </div>
           {needNote && (
@@ -444,7 +445,7 @@ export function KunjunganBaruPage() {
             </>
           )}
         </Card>
-        {!needNote && <PenjualanBaruPage visitMode={{ outletId, note, photo, onPhotoRequired: requirePhoto, onSuccess: () => navigate('/kunjungan') }} />}
+        {!needNote && <PenjualanBaruPage visitMode={{ outletId, note, photos, onPhotoRequired: requirePhoto, onSuccess: () => navigate('/kunjungan') }} />}
       </div>
     </>
   );

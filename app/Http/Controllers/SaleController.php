@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AppRecord;
+use App\Support\DocumentNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,8 @@ class SaleController extends Controller
             'visit.note' => ['nullable', 'string', 'max:2000'],
             'visit.lat' => ['nullable', 'numeric', 'between:-90,90'],
             'visit.lng' => ['nullable', 'numeric', 'between:-180,180'],
-            'visit.photoId' => ['required_with:visit', 'string', 'regex:/^[A-Za-z0-9]+$/'],
+            'visit.photoIds' => ['required_with:visit', 'array', 'min:1', 'max:3'],
+            'visit.photoIds.*' => ['required', 'string', 'regex:/^[A-Za-z0-9]+$/', 'distinct'],
         ]);
 
         $sale = DB::transaction(function () use ($request, $input): array {
@@ -50,10 +52,9 @@ class SaleController extends Controller
             if (isset($input['visit']) && ! empty($input['visitId'])) {
                 throw ValidationException::withMessages(['visit' => 'Pilih salah satu cara menghubungkan kunjungan.']);
             }
-            if (! empty($input['visit']['photoId'])) {
-                $photoId = $input['visit']['photoId'];
+            foreach ($input['visit']['photoIds'] ?? [] as $photoId) {
                 $exists = collect(['jpg', 'png', 'webp'])->contains(fn ($ext) => Storage::disk('local')->exists('visit-photos/'.$photoId.'.'.$ext));
-                if (! $exists) throw ValidationException::withMessages(['visit.photoId' => 'Foto kunjungan tidak ditemukan.']);
+                if (! $exists) throw ValidationException::withMessages(['visit.photoIds' => 'Salah satu foto kunjungan tidak ditemukan.']);
             }
 
             $lines = [];
@@ -101,7 +102,7 @@ class SaleController extends Controller
             $date = now('Asia/Jakarta')->toDateString();
             $now = now()->toISOString();
             $id = 'SAL-'.Str::upper(Str::ulid());
-            $number = 'INV-'.str_replace('-', '', $date).'-'.Str::upper(Str::random(6));
+            $number = DocumentNumber::next('INV', $date);
             $balance = $total - $paid;
             $status = $balance === 0 ? 'Lunas' : ($paid > 0 ? 'Dibayar Sebagian' : 'Belum Lunas');
             $visitId = $input['visitId'] ?? null;
@@ -113,7 +114,7 @@ class SaleController extends Controller
                     'lat' => $input['visit']['lat'] ?? $outlet['lat'],
                     'lng' => $input['visit']['lng'] ?? $outlet['lng'],
                     'result' => 'Berhasil Menjual', 'note' => trim($input['visit']['note'] ?? ''),
-                    'saleId' => $id, 'photoId' => $input['visit']['photoId'] ?? null,
+                    'saleId' => $id, 'photoId' => $input['visit']['photoIds'][0], 'photoIds' => $input['visit']['photoIds'],
                 ]]);
             }
             $payload = [
@@ -129,7 +130,7 @@ class SaleController extends Controller
                 $paymentId = 'PAY-'.Str::upper(Str::ulid());
                 AppRecord::create(['collection' => 'app_payments', 'record_id' => $paymentId, 'payload' => [
                     'id' => $paymentId, 'createdAt' => $now,
-                    'no' => 'PAY-'.str_replace('-', '', $date).'-'.Str::upper(Str::random(6)),
+                    'no' => DocumentNumber::next('PAY', $date),
                     'date' => $date, 'ts' => $now, 'kind' => 'PENJUALAN', 'saleId' => $id,
                     'saleNo' => $number, 'outletId' => $input['outletId'], 'salesmanId' => $salesmanId,
                     'amount' => $payment['amount'], 'method' => $payment['method'],

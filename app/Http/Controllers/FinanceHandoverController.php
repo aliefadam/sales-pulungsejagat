@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AppRecord;
+use App\Support\DocumentNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,7 +65,7 @@ class FinanceHandoverController extends Controller
                 ->filter(fn ($p) => ($p['salesmanId'] ?? null) === $input['salesmanId'] && ($p['date'] ?? null) === $input['date']);
             $expected = $payments->sum(fn ($p) => (int) ($p['amount'] ?? 0));
             $depositId = 'DEP-'.Str::upper(Str::ulid());
-            $depositNo = 'STR-'.str_replace('-', '', $input['date']).'-'.Str::upper(Str::random(6));
+            $depositNo = DocumentNumber::next('STR', $input['date']);
             AppRecord::create(['collection' => 'app_deposits', 'record_id' => $depositId, 'payload' => [
                 'id' => $depositId, 'createdAt' => $now, 'no' => $depositNo, 'date' => $input['date'],
                 'salesmanId' => $input['salesmanId'], 'amount' => $input['amount'], 'expected' => $expected,
@@ -77,7 +78,7 @@ class FinanceHandoverController extends Controller
             $returnId = null;
             if ($prepared) {
                 $returnId = 'RTN-'.Str::upper(Str::ulid());
-                $returnNo = 'RTN-'.str_replace('-', '', $input['date']).'-'.Str::upper(Str::random(6));
+                $returnNo = DocumentNumber::next('RTN', $input['date']);
                 AppRecord::create(['collection' => 'app_stock_returns', 'record_id' => $returnId, 'payload' => [
                     'id' => $returnId, 'createdAt' => $now, 'no' => $returnNo, 'date' => $input['date'],
                     'salesmanId' => $input['salesmanId'], 'status' => 'Confirmed',

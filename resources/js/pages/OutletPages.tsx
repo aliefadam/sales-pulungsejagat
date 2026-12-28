@@ -12,7 +12,7 @@ import type { Outlet, Payment, Receivable, Sale, Salesman, Territory, Visit, Pro
 import { fmtDate, fmtDateTime, rupiah, angka } from '../lib/utils';
 import { archiveOutlet, assignOutlet, findDuplicateOutlets, restoreOutlet, saveOutlet, DuplicateOutletError, type OutletInput } from '../services/master';
 import { getRequiredGeo } from '../services/field';
-import { visitPhotoUrl } from '../services/visitPhoto';
+import { VisitPhotoThumbnails } from '../components/VisitPhotoThumbnails';
 import { productById, qtyLabel } from '../services/inventory';
 
 const PAY_KIND: Record<string, string> = { PENJUALAN: 'Penjualan Baru', PENAGIHAN: 'Penagihan Piutang' };
@@ -469,7 +469,7 @@ export function OutletDetailPage() {
   ];
   const visitCols: Column<Visit>[] = [
     { key: 'tgl', header: 'Tanggal & Jam', cell: (v) => <span className="whitespace-nowrap text-xs">{fmtDateTime(v.ts)}</span> },
-    { key: 'foto', header: 'Foto', cell: (v) => v.photoId ? <a href={visitPhotoUrl(v.photoId)} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} aria-label="Lihat foto kunjungan"><img src={visitPhotoUrl(v.photoId)} alt="Foto kunjungan" className="h-10 w-10 rounded-lg object-cover" /></a> : <span className="text-xs text-slate-400">-</span> },
+    { key: 'foto', header: 'Foto', cell: (v) => <VisitPhotoThumbnails visit={v} /> },
     { key: 'hasil', header: 'Hasil', cell: (v) => <StatusBadge status={v.result} /> },
     { key: 'catatan', header: 'Catatan Salesman', cell: (v) => <span className="block max-w-[300px] text-xs text-slate-600">{v.note || '-'}</span> },
     { key: 'trx', header: 'Transaksi', cell: (v) => (v.saleId ? <Badge tone="success">Ada transaksi</Badge> : <span className="text-xs text-slate-400">-</span>) },

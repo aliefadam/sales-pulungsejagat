@@ -358,7 +358,6 @@ function SalesmanDashboard({ salesmanId, name }: { salesmanId: string | null; na
   const payToday = d.payments.filter((p) => p.salesmanId === salesmanId && p.date === today);
   const collected = payToday.filter((p) => p.kind === 'PENAGIHAN').reduce((s, p) => s + p.amount, 0);
   const receivedSales = payToday.filter((p) => p.kind === 'PENJUALAN').reduce((s, p) => s + p.amount, 0);
-  const dep = d.deposits.filter((x) => x.salesmanId === salesmanId && x.date === today && x.status !== 'Rejected').slice(-1)[0];
   const held = getSalesmanTotalQty(salesmanId);
   const heldSlop = d.products.reduce((s, p) => s + getSalesmanQty(salesmanId, p.id) / p.packPerSlop, 0);
   const visited = new Set(d.visits.filter((v) => v.salesmanId === salesmanId && v.date === today).map((v) => v.outletId)).size;
@@ -397,22 +396,17 @@ function SalesmanDashboard({ salesmanId, name }: { salesmanId: string | null; na
               </span>
               <Icon name="angle-small-right" className="text-slate-400" />
             </button>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Button variant="primary" icon="receipt" onClick={() => navigate('/penjualan/baru')}>Transaksi</Button>
-              <Button variant="secondary" icon="marker" onClick={() => navigate('/kunjungan')}>Kunjungan</Button>
-            </div>
+            <Button block variant="primary" icon="marker" onClick={() => navigate('/kunjungan/baru')}>Catat Kunjungan</Button>
           </div>
         </div>
       </Card>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
         <StatCard label="Penjualan Hari Ini" value={rupiahShort(totalRp)} icon="receipt" tone="primary" hint={`${mySales.length} transaksi`} onClick={() => navigate('/penjualan')} />
         <StatCard label="Pembayaran Diterima" value={rupiahShort(receivedSales)} icon="wallet" tone="success" hint="Dari penjualan baru" onClick={() => navigate('/pembayaran')} />
         <StatCard label="Piutang Berhasil Ditagih" value={rupiahShort(collected)} icon="hand-holding-usd" tone="info" hint="Pembayaran piutang lama" onClick={() => navigate('/piutang')} />
-        <StatCard label="Setoran Hari Ini" value={dep ? dep.status : 'Belum diajukan'} icon="money-bill-wave" tone={dep?.status === 'Approved' ? 'success' : dep ? 'warning' : 'danger'} hint={dep ? rupiah(dep.amount) : 'Ajukan sebelum closing'} onClick={() => navigate('/setoran')} />
         <StatCard label="Stok yang Dibawa" value={`${angka(held)} pack`} icon="cube" tone="info" hint={`${angka(heldSlop, 1)} slop`} onClick={() => navigate('/inventory/stok-saya')} />
         <StatCard label="Outlet Dikunjungi" value={`${visited} / ${myOutlets}`} icon="shop" tone="primary" hint="Hari ini" onClick={() => navigate('/kunjungan')} />
-        <StatCard label="Permintaan Stok" value="Ajukan" icon="clipboard-list" tone="warning" hint="Ambil stok tambahan" onClick={() => navigate('/inventory/permintaan')} />
         <StatCard label="Daily Closing" value="Tutup hari" icon="badge-check" tone="success" hint="Stok, uang, dan aktivitas" onClick={() => navigate('/closing')} />
       </div>
 
@@ -441,7 +435,7 @@ function SalesmanDashboard({ salesmanId, name }: { salesmanId: string | null; na
                 </div>
               );
             })}
-            {mySales.length === 0 && <p className="py-8 text-center text-xs text-slate-400">Belum ada transaksi hari ini. Mulai dari menu Transaksi.</p>}
+            {mySales.length === 0 && <p className="py-8 text-center text-xs text-slate-400">Belum ada transaksi hari ini. Mulai dari Catat Kunjungan.</p>}
           </div>
         </Card>
       </div>

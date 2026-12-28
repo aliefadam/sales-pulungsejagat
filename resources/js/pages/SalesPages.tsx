@@ -199,7 +199,7 @@ function SaleDetail({ sale, outletName, salesmanName, onClose }: { sale: Sale; o
 type CartRow = { productId: string; unit: 'pack' | 'slop'; qty: number };
 type PayRow = { amount: number; method: PaymentMethod; note: string; proof: FileMeta | null };
 
-export function PenjualanBaruPage({ visitMode }: { visitMode?: { outletId: string; note: string; photo: File | null; onPhotoRequired: () => void; onSuccess: (sale: Sale) => void } } = {}) {
+export function PenjualanBaruPage({ visitMode }: { visitMode?: { outletId: string; note: string; photos: File[]; onPhotoRequired: () => void; onSuccess: (sale: Sale) => void } } = {}) {
   const { salesmanId } = useAuth();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -244,7 +244,7 @@ export function PenjualanBaruPage({ visitMode }: { visitMode?: { outletId: strin
   const submit = async () => {
     setErr(null);
     if (!outletId) return setErr('Pilih outlet terlebih dahulu.');
-    if (visitMode && !visitMode.photo) {
+    if (visitMode && visitMode.photos.length === 0) {
       visitMode.onPhotoRequired();
       return;
     }
@@ -256,14 +256,14 @@ export function PenjualanBaruPage({ visitMode }: { visitMode?: { outletId: strin
     setSaving(true);
     try {
       const geo = visitMode ? await getGeo(4000) : null;
-      const photoId = visitMode?.photo ? await uploadVisitPhoto(visitMode.photo) : null;
+      const photoIds = visitMode ? await Promise.all(visitMode.photos.map(uploadVisitPhoto)) : [];
       const sale = await createSale({
         outletId,
         items: cart.filter((c) => c.productId && c.qty > 0),
         payments: pays.filter((p) => p.amount > 0).map((p) => ({ amount: Number(p.amount), method: p.method, note: p.note, proof: toProof(p.proof) })),
         notes,
         visitId: visitMode ? null : visit?.id ?? null,
-        visit: visitMode ? { note: visitMode.note, lat: geo?.lat ?? null, lng: geo?.lng ?? null, photoId } : undefined,
+        visit: visitMode ? { note: visitMode.note, lat: geo?.lat ?? null, lng: geo?.lng ?? null, photoIds } : undefined,
       });
       toast.success(visitMode ? 'Kunjungan dan transaksi tersimpan' : 'Transaksi tersimpan', `${sale.no} - ${rupiah(sale.total)} (${sale.status})`);
       if (visitMode) visitMode.onSuccess(sale);
