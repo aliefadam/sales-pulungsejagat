@@ -1,4 +1,5 @@
-import { KEYS, getData, insertData, updateData, generateId } from '../lib/storage';
+import axios from 'axios';
+import { KEYS, getData, insertData, updateData, generateId, hydrate } from '../lib/storage';
 import { todayStr, rupiah } from '../lib/utils';
 import { BizError, requirePerm, getCurrentUser, getSalesmanIdFor, writeAudit, notify, nowIso, getSettings, getSalesman } from './core';
 import { productById } from './inventory';
@@ -35,7 +36,7 @@ export class GeoAccessError extends BizError {
 
 type GeoWaitOptions = { signal?: AbortSignal; onProgress?: (attempt: number) => void };
 
-async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Promise<{ lat: number; lng: number }> {
+export async function getRequiredGeo({ signal, onProgress }: GeoWaitOptions = {}): Promise<{ lat: number; lng: number }> {
   if (!window.isSecureContext) throw new GeoAccessError('Lokasi perangkat memerlukan HTTPS atau localhost.', 'Konteks aman: tidak. Buka situs melalui HTTPS.');
   if (!navigator.geolocation) throw new GeoAccessError('Browser ini tidak menyediakan API lokasi.', 'Konteks aman: ya; API geolocation: tidak tersedia.');
   const policy = (document as Document & {
@@ -255,7 +256,7 @@ export function stopActivity(sessionId: string) {
 }
 
 // ---------- KUNJUNGAN OUTLET ----------
-export async function recordVisit(input: { outletId: string; result: VisitResult; note: string }): Promise<Visit> {
+export async function recordVisit(input: { outletId: string; result: VisitResult; note: string; photoId?: string | null }): Promise<Visit> {
   const actor = requirePerm('kunjungan.catat');
   const salesmanId = getSalesmanIdFor(actor);
   if (!salesmanId) throw new BizError('Akun Anda tidak terhubung dengan data salesman.');
@@ -264,20 +265,18 @@ export async function recordVisit(input: { outletId: string; result: VisitResult
   if (outlet.salesmanId !== salesmanId) throw new BizError('Anda hanya dapat mencatat kunjungan ke outlet Anda.');
   if (outlet.status === 'Diarsipkan') throw new BizError('Outlet diarsipkan.');
   if (input.result !== 'Berhasil Menjual' && input.note.trim().length < 5) throw new BizError('Catatan / alasan kunjungan wajib diisi jika tidak ada penjualan.');
+  if (!input.photoId) throw new BizError('Foto kunjungan wajib diambil atau dipilih.');
   const geo = await getGeo(4000);
-  const row = insertData<Visit>(KEYS.visits, {
-    id: generateId('VST'),
-    createdAt: nowIso(),
+  const response = await axios.post<{ data: Visit }>('/api/visits', {
     outletId: outlet.id,
-    salesmanId,
-    date: todayStr(),
-    ts: nowIso(),
     lat: geo?.lat ?? outlet.lat,
     lng: geo?.lng ?? outlet.lng,
     result: input.result,
     note: input.note.trim(),
-    saleId: null,
+    photoId: input.photoId,
   });
+  await hydrate();
+  const row = response.data.data;
   writeAudit({ module: 'Kunjungan', action: 'CREATE', description: `Kunjungan ke ${outlet.name}: ${input.result}`, entityId: row.id });
   return row;
 }

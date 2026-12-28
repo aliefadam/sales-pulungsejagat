@@ -11,6 +11,8 @@ import { addDays, angka, fmtDate, fmtDateTime, rupiah, todayStr } from '../lib/u
 import { collectReceivable, createSale, voidSale } from '../services/sales';
 import { getSalesmanAvailable, productById, qtyLabel } from '../services/inventory';
 import { getSalesmanIdFor } from '../services/core';
+import { getGeo } from '../services/field';
+import { uploadVisitPhoto } from '../services/visitPhoto';
 import { ReasonModal } from './InventoryPages';
 
 const PAY_KIND: Record<string, string> = { PENJUALAN: 'Penjualan Baru', PENAGIHAN: 'Penagihan Piutang Lama' };
@@ -197,7 +199,7 @@ function SaleDetail({ sale, outletName, salesmanName, onClose }: { sale: Sale; o
 type CartRow = { productId: string; unit: 'pack' | 'slop'; qty: number };
 type PayRow = { amount: number; method: PaymentMethod; note: string; proof: FileMeta | null };
 
-export function PenjualanBaruPage() {
+export function PenjualanBaruPage({ visitMode }: { visitMode?: { outletId: string; note: string; photo: File | null; onPhotoRequired: () => void; onSuccess: (sale: Sale) => void } } = {}) {
   const { salesmanId } = useAuth();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -209,7 +211,8 @@ export function PenjualanBaruPage() {
   const myOutlets = outlets.filter((o) => o.salesmanId === salesmanId && o.status === 'Aktif').sort((a, b) => a.name.localeCompare(b.name));
   const visitId = params.get('visit');
   const visit = visits.find((v) => v.id === visitId);
-  const [outletId, setOutletId] = useState(params.get('outlet') ?? myOutlets[0]?.id ?? '');
+  const [chosenOutletId, setOutletId] = useState(params.get('outlet') ?? myOutlets[0]?.id ?? '');
+  const outletId = visitMode?.outletId ?? chosenOutletId;
   const [cart, setCart] = useState<CartRow[]>([{ productId: '', unit: 'pack', qty: 1 }]);
   const [pays, setPays] = useState<PayRow[]>([]);
   const [notes, setNotes] = useState('');
@@ -241,6 +244,10 @@ export function PenjualanBaruPage() {
   const submit = async () => {
     setErr(null);
     if (!outletId) return setErr('Pilih outlet terlebih dahulu.');
+    if (visitMode && !visitMode.photo) {
+      visitMode.onPhotoRequired();
+      return;
+    }
     if (!hasItems) return setErr('Tambahkan minimal satu produk dengan jumlah lebih dari 0.');
     if (overStock) return setErr('Ada produk yang melebihi stok yang Anda bawa. Kurangi jumlah.');
     if (paid > total) return setErr('Total pembayaran melebihi total transaksi.');
@@ -248,15 +255,19 @@ export function PenjualanBaruPage() {
     if (badPay) return setErr('Pembayaran transfer wajib melampirkan bukti transfer (simulasi).');
     setSaving(true);
     try {
+      const geo = visitMode ? await getGeo(4000) : null;
+      const photoId = visitMode?.photo ? await uploadVisitPhoto(visitMode.photo) : null;
       const sale = await createSale({
         outletId,
         items: cart.filter((c) => c.productId && c.qty > 0),
         payments: pays.filter((p) => p.amount > 0).map((p) => ({ amount: Number(p.amount), method: p.method, note: p.note, proof: toProof(p.proof) })),
         notes,
-        visitId: visit?.id ?? null,
+        visitId: visitMode ? null : visit?.id ?? null,
+        visit: visitMode ? { note: visitMode.note, lat: geo?.lat ?? null, lng: geo?.lng ?? null, photoId } : undefined,
       });
-      toast.success('Transaksi tersimpan', `${sale.no} - ${rupiah(sale.total)} (${sale.status})`);
-      navigate('/penjualan');
+      toast.success(visitMode ? 'Kunjungan dan transaksi tersimpan' : 'Transaksi tersimpan', `${sale.no} - ${rupiah(sale.total)} (${sale.status})`);
+      if (visitMode) visitMode.onSuccess(sale);
+      else navigate('/penjualan');
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -270,10 +281,10 @@ export function PenjualanBaruPage() {
 
   return (
     <>
-      <PageHeader title="Transaksi Penjualan Baru" subtitle="Harga mengikuti master produk dan tidak dapat diubah. Penjualan hanya dapat berasal dari stok yang Anda bawa." actions={<Button variant="secondary" icon="arrow-left" onClick={() => navigate(-1)}>Kembali</Button>} />
+      {!visitMode && <PageHeader title="Transaksi Penjualan Baru" subtitle="Harga mengikuti master produk dan tidak dapat diubah. Penjualan hanya dapat berasal dari stok yang Anda bawa." actions={<Button variant="secondary" icon="arrow-left" onClick={() => navigate(-1)}>Kembali</Button>} />}
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
         <div className="space-y-5">
-          <Card>
+          {!visitMode && <Card>
             <CardHeader icon="shop" title="1. Pilih outlet" subtitle="Sistem memastikan outlet adalah tanggung jawab Anda" actions={visit ? <Badge tone="info">Dari kunjungan: {visit.result}</Badge> : undefined} />
             <Select value={outletId} onChange={setOutletId} searchable options={myOutlets.map((o) => ({ value: o.id, label: o.name, sub: `${o.code} - ${o.address}` }))} />
             {outlet && (
@@ -286,12 +297,12 @@ export function PenjualanBaruPage() {
                 </div>
               </div>
             )}
-          </Card>
+          </Card>}
 
           <Card>
             <CardHeader
               icon="box"
-              title="2. Pilih produk"
+              title={visitMode ? 'Produk dijual' : '2. Pilih produk'}
               subtitle="Pack atau slop sesuai konversi produk"
               actions={
                 <Button size="sm" variant="outline" icon="plus" onClick={() => setCart((c) => [...c, { productId: '', unit: 'pack', qty: 1 }])}>
@@ -349,7 +360,7 @@ export function PenjualanBaruPage() {
           <Card>
             <CardHeader
               icon="wallet"
-              title="3. Pembayaran"
+              title={visitMode ? 'Pembayaran' : '3. Pembayaran'}
               subtitle="Boleh dibayar sebagian. Sisa menjadi piutang outlet."
               actions={
                 <div className="flex gap-2">
@@ -412,7 +423,7 @@ export function PenjualanBaruPage() {
             </div>
             {err && <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700 animate-fade-in">{err}</p>}
             <Button block size="lg" icon="check" loading={saving} onClick={submit} disabled={!hasItems}>
-              Simpan Transaksi
+              {visitMode ? 'Simpan Kunjungan & Transaksi' : 'Simpan Transaksi'}
             </Button>
             <p className="text-center text-[11px] text-slate-400">Stok salesman berkurang setelah transaksi disimpan.</p>
           </Card>

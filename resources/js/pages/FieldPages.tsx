@@ -1,4 +1,4 @@
-import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData, errorText } from '../hooks/useData';
@@ -7,42 +7,17 @@ import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Icon, KV, Modal, P
 import { DataTable, type Column } from '../components/DataTable';
 import { DatePicker, Field, Segmented, Select, TextArea, TextInput } from '../components/forms';
 import { BarChart, HorizontalBars, LeafletMap, type MapMarker } from '../components/charts';
+import { VisitPhotoField } from '../components/VisitPhotoField';
+import { BrowserLocationControl, needsBrowserLocationControl } from '../components/BrowserLocationControl';
 import type { Outlet, Sale, Salesman, Territory, Visit, VisitResult, WorkSession, TrackPoint, Target, Product } from '../types';
 import { addDays, angka, fmtDate, fmtDateTime, fmtDuration, fmtTime, pct, rupiah, todayStr, relative, WEEKDAYS, parseDate } from '../lib/utils';
 import { getSalesmanIdFor, getSettings } from '../services/core';
 import { GeoAccessError, getActiveSession, lastPoint, recordVisit, saveTarget, salesSlopOn, startActivity, stopActivity, targetFor, slopOfSales } from '../services/field';
 import { productById } from '../services/inventory';
+import { PenjualanBaruPage } from './SalesPages';
+import { uploadVisitPhoto, visitPhotoUrl } from '../services/visitPhoto';
 
 const RESULTS: VisitResult[] = ['Berhasil Menjual', 'Toko Tutup', 'Pemilik Tidak Ada', 'Tidak Ingin Membeli', 'Stok Masih Tersedia', 'Alasan Lainnya'];
-
-type BrowserLocationControl = HTMLElement & {
-  position?: GeolocationPosition | null;
-  error?: GeolocationPositionError | null;
-};
-
-function BrowserLocationStart({ onPosition, onError }: {
-  onPosition: (position: GeolocationPosition) => void;
-  onError: (error: GeolocationPositionError) => void;
-}) {
-  const ref = useRef<BrowserLocationControl | null>(null);
-  useEffect(() => {
-    const control = ref.current;
-    if (!control) return;
-    const handleLocation = () => {
-      if (control.position) onPosition(control.position);
-      else if (control.error) onError(control.error);
-    };
-    control.addEventListener('location', handleLocation);
-    return () => control.removeEventListener('location', handleLocation);
-  }, [onPosition, onError]);
-  return createElement('geolocation', {
-    ref,
-    className: 'mt-3 inline-block rounded-xl bg-navy-900 px-5 py-3 text-sm font-semibold text-white',
-    'aria-label': 'Izinkan lokasi dan mulai aktivitas',
-    accuracymode: 'precise',
-    lang: 'id',
-  });
-}
 
 // ---------- AKTIVITAS KERJA (SALESMAN) ----------
 export function AktivitasPage() {
@@ -59,8 +34,7 @@ export function AktivitasPage() {
   const [locationProgress, setLocationProgress] = useState<number | null>(null);
   const [locationError, setLocationError] = useState<{ message: string; diagnostic: string; permission?: PermissionState | null } | null>(null);
   const startController = useRef<AbortController | null>(null);
-  const nativeLocationSupported = typeof window !== 'undefined' && 'HTMLGeolocationElement' in window;
-  const useBrowserStart = nativeLocationSupported && typeof navigator !== 'undefined' && /Edg(?:A|iOS)?\//i.test(navigator.userAgent);
+  const useBrowserStart = needsBrowserLocationControl();
   const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   const isIOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
   const isChromeIOS = isIOS && /CriOS/i.test(navigator.userAgent);
@@ -198,7 +172,7 @@ export function AktivitasPage() {
                 <div className="mt-6 flex w-full flex-col items-center rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
                   <p className="text-sm font-bold text-slate-900">Mulai Aktivitas</p>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">Tekan tombol lokasi di bawah. Aktivitas dimulai otomatis setelah koordinat diterima.</p>
-                  <BrowserLocationStart onPosition={startFromBrowserControl} onError={onBrowserControlError} />
+                  <BrowserLocationControl className="mt-3 inline-block rounded-xl bg-navy-900 px-5 py-3 text-sm font-semibold text-white" label="Izinkan lokasi dan mulai aktivitas" onPosition={startFromBrowserControl} onError={onBrowserControlError} />
                 </div>
               ) : (
                 <Button size="lg" icon="route" className="mt-6 min-w-[220px]" loading={starting} onClick={start}>
@@ -295,12 +269,12 @@ export function AktivitasPage() {
 // ---------- KUNJUNGAN OUTLET ----------
 export function KunjunganPage() {
   const { user, salesmanId } = useAuth();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
   const visits = useData<Visit>(KEYS.visits);
   const outlets = useData<Outlet>(KEYS.outlets);
   const salesmen = useData<Salesman>(KEYS.salesmen);
   const isSalesman = user?.role === 'salesman';
-  const [open, setOpen] = useState(!!params.get('outlet') && isSalesman);
   const [sm, setSm] = useState('all');
   const [result, setResult] = useState('all');
   const today = todayStr();
@@ -312,10 +286,10 @@ export function KunjunganPage() {
   const visitedToday = new Set(base.filter((v) => v.date === today).map((v) => v.outletId));
   const notVisited = myOutlets.filter((o) => !visitedToday.has(o.id));
 
-  const closeForm = () => {
-    setOpen(false);
-    if (params.get('outlet')) setParams({});
-  };
+  useEffect(() => {
+    const outletId = params.get('outlet');
+    if (isSalesman && outletId) navigate(`/kunjungan/baru?outlet=${encodeURIComponent(outletId)}`, { replace: true });
+  }, [isSalesman, navigate, params]);
 
   const columns: Column<Visit>[] = [
     { key: 'ts', header: 'Tanggal & Jam', cell: (v) => <span className="whitespace-nowrap text-xs">{fmtDateTime(v.ts)}</span> },
@@ -323,6 +297,7 @@ export function KunjunganPage() {
     ...(!isSalesman ? [{ key: 'sm', header: 'Salesman', cell: (v: Visit) => <span className="text-xs">{sName(v.salesmanId)}</span> } as Column<Visit>] : []),
     { key: 'hasil', header: 'Hasil', cell: (v: Visit) => <StatusBadge status={v.result} /> },
     { key: 'catatan', header: 'Catatan', hideMobile: true, cell: (v: Visit) => <span className="block max-w-[260px] truncate text-xs text-slate-500">{v.note || '-'}</span> },
+    { key: 'foto', header: 'Foto', cell: (v: Visit) => v.photoId ? <a href={visitPhotoUrl(v.photoId)} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} aria-label="Lihat foto kunjungan"><img src={visitPhotoUrl(v.photoId)} alt="Foto kunjungan" className="h-10 w-10 rounded-lg object-cover" /></a> : <span className="text-xs text-slate-400">-</span> },
     { key: 'trx', header: 'Transaksi', cell: (v: Visit) => (v.saleId ? <Badge tone="success">Ada transaksi</Badge> : <span className="text-xs text-slate-400">Tidak ada</span>) },
   ];
 
@@ -331,7 +306,7 @@ export function KunjunganPage() {
       <PageHeader
         title={isSalesman ? 'Kunjungan Outlet' : 'Monitoring Kunjungan'}
         subtitle={isSalesman ? 'Kunjungan tidak wajib menghasilkan transaksi. Jika tidak ada penjualan, wajib mencatat alasan.' : 'Riwayat kunjungan seluruh salesman beserta hasil dan catatan.'}
-        actions={isSalesman ? <Button icon="plus" onClick={() => setOpen(true)}>Catat Kunjungan</Button> : undefined}
+        actions={isSalesman ? <Button icon="plus" onClick={() => navigate('/kunjungan/baru')}>Catat Kunjungan</Button> : undefined}
       />
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Outlet Ditugaskan" value={`${myOutlets.length}`} icon="shop" tone="primary" />
@@ -345,7 +320,7 @@ export function KunjunganPage() {
           <CardHeader icon="marker" title="Outlet belum dikunjungi hari ini" subtitle="Tidak ada target jumlah kunjungan harian, daftar ini hanya untuk membantu perencanaan" />
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {notVisited.slice(0, 6).map((o) => (
-              <button key={o.id} onClick={() => { setParams({ outlet: o.id }); setOpen(true); }} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left transition hover:-translate-y-0.5 hover:border-navy-300 hover:shadow-sm">
+              <button key={o.id} onClick={() => navigate(`/kunjungan/baru?outlet=${encodeURIComponent(o.id)}`)} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left transition hover:-translate-y-0.5 hover:border-navy-300 hover:shadow-sm">
                 <Avatar name={o.name} size="sm" tone="slate" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-slate-800">{o.name}</span>
@@ -376,34 +351,45 @@ export function KunjunganPage() {
         }
         emptyTitle="Belum ada kunjungan"
         emptyDesc="Catat kunjungan ke outlet yang ditugaskan kepada Anda."
-        emptyAction={isSalesman ? <Button icon="plus" onClick={() => setOpen(true)}>Catat Kunjungan</Button> : undefined}
+        emptyAction={isSalesman ? <Button icon="plus" onClick={() => navigate('/kunjungan/baru')}>Catat Kunjungan</Button> : undefined}
       />
-      {open && <VisitForm initialOutlet={params.get('outlet') ?? ''} outlets={myOutlets} onClose={closeForm} />}
     </>
   );
 }
 
-function VisitForm({ initialOutlet, outlets, onClose }: { initialOutlet: string; outlets: Outlet[]; onClose: () => void }) {
+export function KunjunganBaruPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const { salesmanId } = useAuth();
   const toast = useToast();
-  const [outletId, setOutletId] = useState(initialOutlet || outlets[0]?.id || '');
+  const allOutlets = useData<Outlet>(KEYS.outlets);
+  const outlets = allOutlets.filter((o) => o.status === 'Aktif' && o.salesmanId === salesmanId).sort((a, b) => a.name.localeCompare(b.name));
+  const initialOutlet = params.get('outlet');
+  const [outletId, setOutletId] = useState(outlets.some((o) => o.id === initialOutlet) ? initialOutlet! : outlets[0]?.id ?? '');
   const [result, setResult] = useState<VisitResult>('Berhasil Menjual');
   const [note, setNote] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState<Visit | null>(null);
   const needNote = result !== 'Berhasil Menjual';
+  const selectedOutlet = outlets.find((o) => o.id === outletId);
+  const requirePhoto = () => {
+    setPhotoError('Foto kunjungan wajib diambil atau dipilih.');
+    requestAnimationFrame(() => document.getElementById('visit-photo-field')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
 
   const submit = async () => {
     setErr(null);
     if (!outletId) return setErr('Pilih outlet.');
     if (needNote && note.trim().length < 5) return setErr('Alasan wajib diisi jika tidak ada penjualan.');
+    if (!photo) return requirePhoto();
     setSaving(true);
     try {
-      const v = await recordVisit({ outletId, result, note });
+      const photoId = await uploadVisitPhoto(photo);
+      await recordVisit({ outletId, result, note, photoId });
       toast.success('Kunjungan tercatat', `${outlets.find((o) => o.id === outletId)?.name ?? ''} - ${result}`);
-      if (result === 'Berhasil Menjual') setDone(v);
-      else onClose();
+      navigate('/kunjungan');
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -411,35 +397,56 @@ function VisitForm({ initialOutlet, outlets, onClose }: { initialOutlet: string;
     }
   };
 
-  if (done) {
-    return (
-      <Modal open onClose={onClose} title="Kunjungan berhasil dicatat" size="sm">
-        <div className="space-y-4 text-center">
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-600"><Icon name="check-circle" className="text-2xl" /></span>
-          <p className="text-sm text-slate-600">Outlet berhasil menjual. Lanjutkan ke transaksi penjualan untuk outlet ini.</p>
-          <div className="grid gap-2">
-            <Button block icon="receipt" onClick={() => navigate(`/penjualan/baru?outlet=${done.outletId}&visit=${done.id}`)}>Lanjut ke Transaksi</Button>
-            <Button block variant="secondary" onClick={onClose}>Nanti saja</Button>
-          </div>
-        </div>
-      </Modal>
-    );
-  }
+  if (outlets.length === 0) return <EmptyState icon="shop" title="Belum ada outlet aktif" description="Daftarkan outlet terlebih dahulu untuk mencatat kunjungan." action={<Button icon="plus" onClick={() => navigate('/outlet/baru')}>Daftarkan Outlet</Button>} />;
 
   return (
-    <Modal open onClose={onClose} title="Catat Kunjungan Outlet" subtitle="Sistem mencatat waktu dan koordinat kunjungan." footer={<><Button variant="secondary" onClick={onClose}>Batal</Button><Button icon="check" loading={saving} onClick={submit}>Simpan Kunjungan</Button></>}>
-      <div className="space-y-4">
-        <Field label="Outlet" required>
-          <Select value={outletId} onChange={setOutletId} searchable options={outlets.map((o) => ({ value: o.id, label: o.name, sub: o.address }))} />
-        </Field>
-        <Field label="Hasil kunjungan" required>
-          <Select value={result} onChange={(v) => setResult(v as VisitResult)} options={RESULTS.map((r) => ({ value: r, label: r }))} />
-        </Field>
-        <Field label={needNote ? 'Alasan / catatan' : 'Catatan (opsional)'} required={needNote} error={err} hint={needNote ? 'Wajib diisi jika tidak ada penjualan' : undefined}>
-          <TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: pemilik akan kembali besok pagi" error={!!err} />
-        </Field>
+    <>
+      <PageHeader title="Catat Kunjungan Outlet" subtitle="Catat hasil kunjungan dan transaksi penjualan dalam satu halaman." actions={<Button variant="secondary" icon="arrow-left" onClick={() => navigate('/kunjungan')}>Kembali</Button>} />
+      <div className="space-y-5">
+        <Card>
+          <CardHeader icon="marker" title="Informasi kunjungan" subtitle="Pilih outlet dan hasil kunjungan. Jika berhasil menjual, isi transaksi di bawah." />
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="space-y-4">
+              <Field label="Outlet" required>
+                <Select value={outletId} onChange={setOutletId} searchable options={outlets.map((o) => ({ value: o.id, label: o.name, sub: o.address }))} />
+              </Field>
+              {selectedOutlet && (
+                <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-3.5">
+                  <Avatar name={selectedOutlet.name} size="sm" />
+                  <div className="min-w-0 text-xs text-slate-500">
+                    <p className="text-sm font-bold text-slate-800">{selectedOutlet.name}</p>
+                    <p className="mt-0.5">{selectedOutlet.address}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="space-y-4">
+              <Field label="Hasil kunjungan" required>
+                <Select value={result} onChange={(v) => setResult(v as VisitResult)} options={RESULTS.map((r) => ({ value: r, label: r }))} />
+              </Field>
+              <Field label={needNote ? 'Alasan / catatan' : 'Catatan kunjungan (opsional)'} required={needNote} hint={needNote ? 'Wajib diisi jika tidak ada penjualan' : undefined}>
+                <TextArea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: pemilik akan kembali besok pagi" />
+              </Field>
+            </div>
+          </div>
+          <div id="visit-photo-field" className="mt-5 border-t border-slate-100 pt-5">
+            <Field label="Foto kunjungan" required error={photoError}>
+              <VisitPhotoField value={photo} onChange={(file) => { setPhoto(file); setPhotoError(null); }} />
+            </Field>
+          </div>
+          {needNote && (
+            <>
+              {err && <p className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700" role="alert">{err}</p>}
+              <div className="mt-6 flex flex-col-reverse gap-2 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
+                <Button variant="secondary" onClick={() => navigate('/kunjungan')}>Batal</Button>
+                <Button icon="check" loading={saving} onClick={submit}>Simpan Kunjungan</Button>
+              </div>
+            </>
+          )}
+        </Card>
+        {!needNote && <PenjualanBaruPage visitMode={{ outletId, note, photo, onPhotoRequired: requirePhoto, onSuccess: () => navigate('/kunjungan') }} />}
       </div>
-    </Modal>
+    </>
   );
 }
 

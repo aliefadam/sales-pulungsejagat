@@ -30,6 +30,7 @@ Route::get('/closing', $page)->name('closing.index');
 Route::get('/finance-closing', $page)->name('closing.finance');
 Route::get('/aktivitas', $page)->name('activities.index');
 Route::get('/kunjungan', $page)->name('visits.index');
+Route::get('/kunjungan/baru', $page)->name('visits.create');
 Route::get('/gps', $page)->name('gps.index');
 Route::get('/target', $page)->name('targets.index');
 Route::get('/laporan', $page)->name('reports.index');

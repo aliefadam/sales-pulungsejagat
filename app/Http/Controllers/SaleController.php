@@ -6,6 +6,7 @@ use App\Models\AppRecord;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -27,6 +28,11 @@ class SaleController extends Controller
             'payments.*.proof' => ['nullable', 'array'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'visitId' => ['nullable', 'string'],
+            'visit' => ['nullable', 'array'],
+            'visit.note' => ['nullable', 'string', 'max:2000'],
+            'visit.lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'visit.lng' => ['nullable', 'numeric', 'between:-180,180'],
+            'visit.photoId' => ['required_with:visit', 'string', 'regex:/^[A-Za-z0-9]+$/'],
         ]);
 
         $sale = DB::transaction(function () use ($request, $input): array {
@@ -40,6 +46,14 @@ class SaleController extends Controller
             $outlet = AppRecord::query()->where('collection', 'app_outlets')->where('record_id', $input['outletId'])->first()?->payload;
             if (! $outlet || ($outlet['salesmanId'] ?? null) !== $salesmanId || ($outlet['status'] ?? null) === 'Diarsipkan') {
                 throw ValidationException::withMessages(['outletId' => 'Outlet tidak tersedia untuk salesman ini.']);
+            }
+            if (isset($input['visit']) && ! empty($input['visitId'])) {
+                throw ValidationException::withMessages(['visit' => 'Pilih salah satu cara menghubungkan kunjungan.']);
+            }
+            if (! empty($input['visit']['photoId'])) {
+                $photoId = $input['visit']['photoId'];
+                $exists = collect(['jpg', 'png', 'webp'])->contains(fn ($ext) => Storage::disk('local')->exists('visit-photos/'.$photoId.'.'.$ext));
+                if (! $exists) throw ValidationException::withMessages(['visit.photoId' => 'Foto kunjungan tidak ditemukan.']);
             }
 
             $lines = [];
@@ -90,11 +104,23 @@ class SaleController extends Controller
             $number = 'INV-'.str_replace('-', '', $date).'-'.Str::upper(Str::random(6));
             $balance = $total - $paid;
             $status = $balance === 0 ? 'Lunas' : ($paid > 0 ? 'Dibayar Sebagian' : 'Belum Lunas');
+            $visitId = $input['visitId'] ?? null;
+            if (isset($input['visit'])) {
+                $visitId = 'VST-'.Str::upper(Str::ulid());
+                AppRecord::create(['collection' => 'app_visits', 'record_id' => $visitId, 'payload' => [
+                    'id' => $visitId, 'createdAt' => $now, 'outletId' => $input['outletId'],
+                    'salesmanId' => $salesmanId, 'date' => $date, 'ts' => $now,
+                    'lat' => $input['visit']['lat'] ?? $outlet['lat'],
+                    'lng' => $input['visit']['lng'] ?? $outlet['lng'],
+                    'result' => 'Berhasil Menjual', 'note' => trim($input['visit']['note'] ?? ''),
+                    'saleId' => $id, 'photoId' => $input['visit']['photoId'] ?? null,
+                ]]);
+            }
             $payload = [
                 'id' => $id, 'createdAt' => $now, 'no' => $number, 'date' => $date, 'ts' => $now,
                 'salesmanId' => $salesmanId, 'outletId' => $input['outletId'], 'items' => $lines,
                 'total' => $total, 'paid' => $paid, 'balance' => $balance, 'status' => $status,
-                'notes' => trim($input['notes'] ?? ''), 'visitId' => $input['visitId'] ?? null,
+                'notes' => trim($input['notes'] ?? ''), 'visitId' => $visitId,
                 'createdBy' => (string) $actor->id, 'voidedAt' => null,
             ];
             AppRecord::create(['collection' => 'app_sales', 'record_id' => $id, 'payload' => $payload]);
@@ -139,7 +165,7 @@ class SaleController extends Controller
 
             if (! empty($input['visitId'])) {
                 $visit = AppRecord::query()->where('collection', 'app_visits')->where('record_id', $input['visitId'])->first();
-                if (! $visit || ($visit->payload['salesmanId'] ?? null) !== $salesmanId) {
+                if (! $visit || ($visit->payload['salesmanId'] ?? null) !== $salesmanId || ($visit->payload['outletId'] ?? null) !== $input['outletId'] || ! empty($visit->payload['saleId'])) {
                     throw ValidationException::withMessages(['visitId' => 'Kunjungan outlet tidak valid.']);
                 }
                 $visitPayload = $visit->payload;

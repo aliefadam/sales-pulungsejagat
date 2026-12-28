@@ -7,6 +7,8 @@ use App\Http\Controllers\FinanceHandoverController;
 use App\Http\Controllers\SalesClosingController;
 use App\Http\Controllers\TransactionCleanupController;
 use App\Http\Controllers\SaleController;
+use App\Http\Controllers\VisitPhotoController;
+use App\Http\Controllers\VisitController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('web')->name('api.auth.login');
@@ -17,6 +19,9 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::post('/data/{collection}', [RecordController::class, 'store'])->where('collection', '[a-z_]+')->name('api.records.store');
     Route::post('/stock-issues', [StockIssueController::class, 'store'])->name('api.stock-issues.store');
     Route::post('/sales', [SaleController::class, 'store'])->name('api.sales.store');
+    Route::post('/visit-photos', [VisitPhotoController::class, 'store'])->name('api.visit-photos.store');
+    Route::post('/visits', [VisitController::class, 'store'])->name('api.visits.store');
+    Route::get('/visit-photos/{id}', [VisitPhotoController::class, 'show'])->where('id', '[A-Za-z0-9]+')->name('api.visit-photos.show');
     Route::post('/finance-handovers', [FinanceHandoverController::class, 'store'])->name('api.finance-handovers.store');
     Route::post('/sales-closing', [SalesClosingController::class, 'store'])->name('api.sales-closing.store');
     Route::delete('/transactions', [TransactionCleanupController::class, 'destroy'])->name('api.transactions.destroy');

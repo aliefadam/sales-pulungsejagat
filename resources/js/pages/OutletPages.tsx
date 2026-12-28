@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData, errorText } from '../hooks/useData';
@@ -7,10 +7,12 @@ import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Icon, KV, Modal, P
 import { DataTable, type Column } from '../components/DataTable';
 import { Field, Select, TextArea, TextInput } from '../components/forms';
 import { LeafletMap } from '../components/charts';
+import { BrowserLocationControl, needsBrowserLocationControl } from '../components/BrowserLocationControl';
 import type { Outlet, Payment, Receivable, Sale, Salesman, Territory, Visit, Product } from '../types';
 import { fmtDate, fmtDateTime, rupiah, angka } from '../lib/utils';
 import { archiveOutlet, assignOutlet, findDuplicateOutlets, restoreOutlet, saveOutlet, DuplicateOutletError, type OutletInput } from '../services/master';
-import { getGeo } from '../services/field';
+import { getRequiredGeo } from '../services/field';
+import { visitPhotoUrl } from '../services/visitPhoto';
 import { productById, qtyLabel } from '../services/inventory';
 
 const PAY_KIND: Record<string, string> = { PENJUALAN: 'Penjualan Baru', PENAGIHAN: 'Penagihan Piutang' };
@@ -111,7 +113,7 @@ export function OutletListPage() {
           { label: 'Lihat detail', icon: 'eye', onSelect: () => navigate(`/outlet/${o.id}`) },
           { label: 'Ubah data outlet', icon: 'pencil', hidden: !canEdit(o), onSelect: () => navigate(`/outlet/${o.id}/edit`) },
           { label: 'Buat transaksi', icon: 'receipt', hidden: !(isSalesman && o.status === 'Aktif'), onSelect: () => navigate(`/penjualan/baru?outlet=${o.id}`) },
-          { label: 'Catat kunjungan', icon: 'marker', hidden: !(isSalesman && o.status === 'Aktif'), onSelect: () => navigate(`/kunjungan?outlet=${o.id}`) },
+          { label: 'Catat kunjungan', icon: 'marker', hidden: !(isSalesman && o.status === 'Aktif'), onSelect: () => navigate(`/kunjungan/baru?outlet=${encodeURIComponent(o.id)}`) },
           { label: 'Tugaskan ulang', icon: 'exchange', hidden: isSalesman || !(isAdmin || user?.role === 'supervisor'), onSelect: () => setAssigning(o) },
           { label: 'Arsipkan outlet', icon: 'archive', danger: true, hidden: !canArchive(o), onSelect: () => doArchive(o) },
           { label: 'Aktifkan kembali', icon: 'refresh', hidden: !(isAdmin && o.status === 'Diarsipkan'), onSelect: () => { restoreOutlet(o.id); toast.success('Outlet diaktifkan kembali'); } },
@@ -171,8 +173,12 @@ export function OutletFormPage() {
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [locationAttempt, setLocationAttempt] = useState(0);
+  const locationController = useRef<AbortController | null>(null);
+  const useBrowserLocation = needsBrowserLocationControl();
   const [dupes, setDupes] = useState<{ outlet: Outlet; reasons: string[] }[] | null>(null);
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
+  useEffect(() => () => locationController.current?.abort(), []);
 
   const liveDupes = useMemo(() => {
     const lat = Number(f.lat);
@@ -185,17 +191,40 @@ export function OutletFormPage() {
     return <EmptyState icon="lock" title="Outlet tidak dapat diubah" description="Salesman hanya dapat mengubah outlet miliknya yang masih aktif." action={<Button variant="secondary" onClick={() => navigate('/outlet')}>Kembali ke daftar</Button>} />;
   }
 
-  const useDevice = async () => {
-    setLocating(true);
-    const g = await getGeo(7000);
-    setLocating(false);
-    if (g) {
-      set('lat', g.lat.toFixed(6));
-      set('lng', g.lng.toFixed(6));
-      toast.success('Lokasi perangkat diambil', 'Pastikan posisi sudah sesuai dengan lokasi toko.');
-    } else {
-      toast.warning('Lokasi perangkat tidak tersedia', 'Izin lokasi ditolak atau tidak didukung. Isi koordinat secara manual.');
+  const applyDeviceLocation = (lat: number, lng: number) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      toast.error('Lokasi perangkat tidak valid', 'Coba ambil lokasi lagi.');
+      return;
     }
+    setF((prev) => ({ ...prev, lat: lat.toFixed(6), lng: lng.toFixed(6) }));
+    setErrs((prev) => ({ ...prev, lat: '', lng: '' }));
+    toast.success('Lokasi perangkat diambil', 'Pastikan posisi pada peta sesuai dengan lokasi toko.');
+  };
+
+  const useDevice = async () => {
+    if (locating) return;
+    const controller = new AbortController();
+    locationController.current = controller;
+    setLocating(true);
+    setLocationAttempt(0);
+    try {
+      const position = await getRequiredGeo({ signal: controller.signal, onProgress: setLocationAttempt });
+      if (!controller.signal.aborted) applyDeviceLocation(position.lat, position.lng);
+    } catch (e) {
+      if (!controller.signal.aborted) toast.warning('Lokasi perangkat belum tersedia', errorText(e));
+    } finally {
+      if (locationController.current === controller) locationController.current = null;
+      setLocating(false);
+      setLocationAttempt(0);
+    }
+  };
+
+  const useBrowserDevice = (position: GeolocationPosition) => {
+    applyDeviceLocation(position.coords.latitude, position.coords.longitude);
+  };
+
+  const onBrowserLocationError = (error: GeolocationPositionError) => {
+    toast.warning('Lokasi perangkat belum tersedia', error.message || 'Periksa izin lokasi browser lalu coba lagi.');
   };
 
   const buildPayload = (): OutletInput => ({
@@ -283,9 +312,19 @@ export function OutletFormPage() {
               <TextInput type="number" step="any" value={f.lng} onChange={(e) => set('lng', e.target.value)} error={!!errs.lng} />
             </Field>
             <div className="sm:col-span-2">
-              <Button variant="outline" icon="location-pin" loading={locating} onClick={useDevice} className="w-full sm:w-auto">
-                Gunakan lokasi perangkat saat ini
-              </Button>
+              {useBrowserLocation ? (
+                <BrowserLocationControl
+                  className="inline-block rounded-xl border border-navy-200 bg-navy-50 px-5 py-3 text-sm font-semibold text-navy-900"
+                  label="Gunakan lokasi perangkat saat ini"
+                  onPosition={useBrowserDevice}
+                  onError={onBrowserLocationError}
+                />
+              ) : (
+                <Button variant="outline" icon="location-pin" loading={locating} onClick={useDevice} className="w-full sm:w-auto">
+                  Gunakan lokasi perangkat saat ini
+                </Button>
+              )}
+              {locating && <p className="mt-2 text-xs text-slate-500" role="status">Menunggu koordinat asli perangkat hingga 40 detik{locationAttempt > 1 ? ` (percobaan ${locationAttempt})` : ''}...</p>}
             </div>
             <Field label="Catatan" className="sm:col-span-2">
               <TextArea value={f.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Catatan tambahan (opsional)" />
@@ -321,6 +360,7 @@ export function OutletFormPage() {
           <Card>
             <CardHeader icon="location-pin" title="Pratinjau lokasi" />
             <LeafletMap
+              key={`${f.lat}:${f.lng}`}
               markers={Number(f.lat) && Number(f.lng) ? [{ id: 'p', lat: Number(f.lat), lng: Number(f.lng), label: f.name || 'Outlet', color: 'navy' }] : []}
               center={Number(f.lat) && Number(f.lng) ? [Number(f.lat), Number(f.lng)] : [-6.2, 106.8]}
               zoom={Number(f.lat) && Number(f.lng) ? 15 : 10}
@@ -429,6 +469,7 @@ export function OutletDetailPage() {
   ];
   const visitCols: Column<Visit>[] = [
     { key: 'tgl', header: 'Tanggal & Jam', cell: (v) => <span className="whitespace-nowrap text-xs">{fmtDateTime(v.ts)}</span> },
+    { key: 'foto', header: 'Foto', cell: (v) => v.photoId ? <a href={visitPhotoUrl(v.photoId)} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} aria-label="Lihat foto kunjungan"><img src={visitPhotoUrl(v.photoId)} alt="Foto kunjungan" className="h-10 w-10 rounded-lg object-cover" /></a> : <span className="text-xs text-slate-400">-</span> },
     { key: 'hasil', header: 'Hasil', cell: (v) => <StatusBadge status={v.result} /> },
     { key: 'catatan', header: 'Catatan Salesman', cell: (v) => <span className="block max-w-[300px] text-xs text-slate-600">{v.note || '-'}</span> },
     { key: 'trx', header: 'Transaksi', cell: (v) => (v.saleId ? <Badge tone="success">Ada transaksi</Badge> : <span className="text-xs text-slate-400">-</span>) },
@@ -457,7 +498,7 @@ export function OutletDetailPage() {
           )}
           {own && o.status === 'Aktif' && (
             <>
-              <Button variant="secondary" icon="marker" onClick={() => navigate(`/kunjungan?outlet=${o.id}`)}>
+              <Button variant="secondary" icon="marker" onClick={() => navigate(`/kunjungan/baru?outlet=${encodeURIComponent(o.id)}`)}>
                 Catat Kunjungan
               </Button>
               <Button icon="receipt" onClick={() => navigate(`/penjualan/baru?outlet=${o.id}`)}>

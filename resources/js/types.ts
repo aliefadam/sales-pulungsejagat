@@ -249,6 +249,7 @@ export type VisitResult =
   | 'Alasan Lainnya';
 
 export interface Visit extends Base {
+  photoId?: string | null;
   outletId: string;
   salesmanId: string;
   date: string;

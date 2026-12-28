@@ -21,6 +21,7 @@ export interface SaleInput {
   payments: { amount: number; method: PaymentMethod; note: string; proof: Proof | null }[];
   notes: string;
   visitId?: string | null;
+  visit?: { note: string; lat: number | null; lng: number | null; photoId?: string | null };
 }
 
 // ---------- TRANSAKSI PENJUALAN ----------
@@ -73,6 +74,9 @@ export async function createSale(input: SaleInput): Promise<Sale> {
     description: `${actor.name} membuat transaksi ${sale.no} di ${outlet.name}: ${rupiah(sale.total)} (${sale.status})`,
     entityId: sale.id,
   });
+  if (input.visit && sale.visitId) {
+    writeAudit({ module: 'Kunjungan', action: 'CREATE', description: `Kunjungan ke ${outlet.name}: Berhasil Menjual`, entityId: sale.visitId });
+  }
 
   // Notifikasi pencapaian target (dihitung dari slop yang benar-benar terjual)
   const target = targetFor(salesmanId, sale.date);

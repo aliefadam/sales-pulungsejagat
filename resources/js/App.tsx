@@ -11,7 +11,7 @@ import { OutletListPage, OutletFormPage, OutletDetailPage } from './pages/Outlet
 import { StokGudangPage, PenerimaanPage, PermintaanPage, PengeluaranPage, PengembalianPage, MovementPage, StokSayaPage } from './pages/InventoryPages';
 import { PenjualanPage, PenjualanBaruPage, PembayaranPage, PiutangPage } from './pages/SalesPages';
 import { SetoranPage, RekonsiliasiPage, ClosingPage, FinanceClosingPage } from './pages/FinancePages';
-import { AktivitasPage, KunjunganPage, GpsPage, TargetPage } from './pages/FieldPages';
+import { AktivitasPage, KunjunganPage, KunjunganBaruPage, GpsPage, TargetPage } from './pages/FieldPages';
 import { LaporanPage } from './pages/ReportsPage';
 import { AuditPage, NotifikasiPage, PengaturanPage } from './pages/SystemPages';
 
@@ -97,6 +97,7 @@ export default function App() {
               <Route path="finance-closing" element={<G perms={['closing.finance']}><FinanceClosingPage /></G>} />
               <Route path="aktivitas" element={<G perms={['aktivitas']}><AktivitasPage /></G>} />
               <Route path="kunjungan" element={<G perms={['kunjungan.catat', 'kunjungan.lihat']}><KunjunganPage /></G>} />
+              <Route path="kunjungan/baru" element={<G perms={['kunjungan.catat']}><KunjunganBaruPage /></G>} />
               <Route path="gps" element={<G perms={['gps.lihat']}><GpsPage /></G>} />
               <Route path="target" element={<G perms={['target.kelola', 'target.lihat']}><TargetPage /></G>} />
               <Route path="laporan" element={<G perms={['laporan']}><LaporanPage /></G>} />
