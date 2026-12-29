@@ -48,8 +48,8 @@ export function OutletListPage() {
     const lat = Number(outlet.lat);
     const lng = Number(outlet.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return [];
-    return [{ id: outlet.id, lat, lng, label: outlet.name, sub: outlet.address, color: outlet.status === 'Aktif' ? 'navy' as const : 'slate' as const }];
-  }), [base]);
+    return [{ id: outlet.id, lat, lng, label: outlet.name, sub: outlet.address, shape: 'triangle' as const, color: outlet.status === 'Aktif' ? (isSalesman ? 'emerald' as const : 'navy' as const) : 'slate' as const }];
+  }), [base, isSalesman]);
   const sName = (id: string) => salesmen.find((s) => s.id === id)?.name ?? '-';
   const tName = (id: string) => territories.find((t) => t.id === id)?.name ?? '-';
 

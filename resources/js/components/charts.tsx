@@ -102,6 +102,7 @@ export function LeafletMap({
   onMarkerDragEnd,
   followCenter = false,
   fitMaxZoom = 13,
+  fitKey = '',
   pulseIds = [],
   focusSalesmanId = null,
   focusVersion = 0,
@@ -116,15 +117,22 @@ export function LeafletMap({
   onMarkerDragEnd?: (id: string, lat: number, lng: number) => void;
   followCenter?: boolean;
   fitMaxZoom?: number;
+  fitKey?: string;
   pulseIds?: string[];
   focusSalesmanId?: string | null;
   focusVersion?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const layerRef = useRef<L.LayerGroup | null>(null);
+  const markerLayerRef = useRef<L.LayerGroup | null>(null);
+  const trailLayerRef = useRef<L.LayerGroup | null>(null);
+  const onMarkerClickRef = useRef(onMarkerClick);
+  const onMarkerDragEndRef = useRef(onMarkerDragEnd);
   const fittedRef = useRef(false);
+  const fittedKeyRef = useRef('');
   const focusedRef = useRef<string | null>(null);
+  onMarkerClickRef.current = onMarkerClick;
+  onMarkerDragEndRef.current = onMarkerDragEnd;
 
   useEffect(() => {
     if (!ref.current || mapRef.current) return;
@@ -134,13 +142,16 @@ export function LeafletMap({
       attribution: '&copy; OpenStreetMap',
     }).addTo(map);
     mapRef.current = map;
-    layerRef.current = L.layerGroup().addTo(map);
+    trailLayerRef.current = L.layerGroup().addTo(map);
+    markerLayerRef.current = L.layerGroup().addTo(map);
     setTimeout(() => map.invalidateSize(), 150);
     return () => {
       map.remove();
       mapRef.current = null;
-      layerRef.current = null;
+      markerLayerRef.current = null;
+      trailLayerRef.current = null;
       fittedRef.current = false;
+      fittedKeyRef.current = '';
       focusedRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,12 +159,9 @@ export function LeafletMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    const layer = layerRef.current;
+    const layer = markerLayerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
-    trails.forEach((t) => {
-      if (t.points.length > 1) L.polyline(t.points, { color: t.color ?? '#1e3a8a', weight: 3, opacity: 0.6, dashArray: '2 6' }).addTo(layer);
-    });
     markers.forEach((m) => {
       const c = MAP_COLORS[m.color ?? 'navy'];
       const pulse = pulseIds.includes(m.id);
@@ -166,19 +174,31 @@ export function LeafletMap({
       const icon = L.divIcon({ className: '', html, iconSize: triangle ? [22, 24] : [18, 18], iconAnchor: triangle ? [11, 24] : [9, 9] });
       const marker = L.marker([m.lat, m.lng], { icon, draggable: m.draggable ?? false })
         .bindPopup(`<div style="font-family:Plus Jakarta Sans,sans-serif"><b>${esc(m.label)}</b>${m.sub ? `<br/><span style="color:#64748b;font-size:12px">${esc(m.sub)}</span>` : ''}</div>`)
-        .on('click', () => onMarkerClick?.(m.id))
+        .on('click', () => onMarkerClickRef.current?.(m.id))
         .addTo(layer);
       if (m.draggable) marker.on('dragend', () => {
         const point = marker.getLatLng();
-        onMarkerDragEnd?.(m.id, point.lat, point.lng);
+        onMarkerDragEndRef.current?.(m.id, point.lat, point.lng);
       });
     });
-    if (!fittedRef.current && markers.length > 0) {
+    if ((!fittedRef.current || fittedKeyRef.current !== fitKey) && markers.length > 0) {
       const b = L.latLngBounds(markers.map((m) => [m.lat, m.lng] as [number, number]));
       map.fitBounds(b.pad(0.3), { maxZoom: fitMaxZoom, padding: [24, 24] });
       fittedRef.current = true;
+      fittedKeyRef.current = fitKey;
     }
-  }, [markers, trails, pulseIds, onMarkerClick, onMarkerDragEnd, fitMaxZoom]);
+  }, [markers, pulseIds, fitMaxZoom, fitKey]);
+
+  useEffect(() => {
+    const layer = trailLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    trails.forEach((trail) => {
+      if (trail.points.length > 1) {
+        L.polyline(trail.points, { color: trail.color ?? '#1e3a8a', weight: 3, opacity: 0.6, dashArray: '2 6' }).addTo(layer);
+      }
+    });
+  }, [trails]);
 
   useEffect(() => {
     const map = mapRef.current;

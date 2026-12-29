@@ -414,6 +414,7 @@ export interface MenuItem {
   disabled?: boolean;
   hidden?: boolean;
   divider?: boolean;
+  staticText?: boolean;
 }
 
 export function Dropdown({ items, children, align = 'end', width = 220 }: { items: MenuItem[]; children: ReactNode; align?: 'start' | 'end'; width?: number }) {
@@ -432,6 +433,11 @@ export function Dropdown({ items, children, align = 'end', width = 220 }: { item
           {visible.map((it, idx) =>
             it.divider ? (
               <div key={`d${idx}`} className="my-1 h-px bg-slate-100" />
+            ) : it.staticText ? (
+              <div key={it.label + idx} className="flex items-center gap-2.5 px-3 py-2 text-sm font-semibold text-slate-800">
+                {it.icon && <Icon name={it.icon} className="text-[14px] text-navy-600" />}
+                <span className="min-w-0 truncate">{it.label}</span>
+              </div>
             ) : (
               <button
                 key={it.label + idx}
@@ -483,13 +489,43 @@ export function Tabs<T extends string>({ tabs, value, onChange, className }: { t
 }
 
 // ---------- TOOLTIP ----------
-export function Tooltip({ content, children }: { content: string; children: ReactNode }) {
+export function Tooltip({ content, children, placement = 'top' }: { content: string; children: ReactNode; placement?: 'top' | 'right' }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || placement !== 'right') return;
+    const place = () => {
+      const rect = anchor.current?.getBoundingClientRect();
+      if (rect) setPosition({ top: rect.top + rect.height / 2, left: rect.right + 8 });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, placement]);
+
   return (
-    <span className="group/tt relative inline-flex">
+    <span
+      ref={anchor}
+      className={cx('group/tt relative inline-flex', placement === 'right' && 'w-full')}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+    >
       {children}
-      <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover/tt:translate-y-0 group-hover/tt:opacity-100">
-        {content}
-      </span>
+      {placement === 'top' && <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover/tt:translate-y-0 group-hover/tt:opacity-100">{content}</span>}
+      {placement === 'right' && open && position && createPortal(
+        <span role="tooltip" className="pointer-events-none fixed z-[80] -translate-y-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-[11px] font-medium text-white shadow-lg animate-fade-in" style={position}>
+          {content}
+        </span>,
+        document.body,
+      )}
     </span>
   );
 }

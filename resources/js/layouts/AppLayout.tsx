@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Outlet as RouteOutlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useData } from '../hooks/useData';
+import { useData, errorText } from '../hooks/useData';
 import { KEYS, getData } from '../lib/storage';
 import { Avatar, Badge, Dropdown, Icon, Popover, Tooltip, cx, useConfirm, useToast } from '../components/ui';
 import { ROLE_LABEL, fmtDateTime } from '../lib/utils';
@@ -123,6 +123,7 @@ const CRUMBS: Record<string, string> = {
   laporan: 'Reports',
   audit: 'Audit Log',
   pengaturan: 'Pengaturan',
+  'ganti-password': 'Ganti Password',
 };
 
 function isVisible(item: NavItem, user: User | null): boolean {
@@ -160,10 +161,11 @@ function NavEntry({ item, active, collapsed, onNavigate }: { item: NavItem; acti
     <Link
       to={item.to}
       onClick={onNavigate}
+      aria-label={collapsed ? item.label : undefined}
       className={cx(
-        'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-200',
+        'group relative flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-200',
         active ? 'bg-navy-100 font-semibold text-navy-900' : 'text-navy-700 hover:bg-navy-50 hover:text-navy-900',
-        collapsed && 'justify-center px-0',
+        collapsed && 'h-10 justify-center px-0 py-0',
       )}
     >
       {active && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-navy-600" />}
@@ -171,14 +173,24 @@ function NavEntry({ item, active, collapsed, onNavigate }: { item: NavItem; acti
       {!collapsed && <span className="truncate">{item.label}</span>}
     </Link>
   );
-  return collapsed ? <Tooltip content={item.label}>{link}</Tooltip> : link;
+  return collapsed ? <Tooltip content={item.label} placement="right">{link}</Tooltip> : link;
 }
 
-function Sidebar({ collapsed, activeTo, sections, onToggle }: { collapsed: boolean; activeTo: string | null; sections: ReturnType<typeof visibleSections>; onToggle: () => void }) {
+function BrandMark({ showLogo }: { showLogo: boolean }) {
+  return showLogo ? (
+    <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-xl bg-white shadow-sm" aria-label="Logo Pulung Sejagat">
+      <img src="/images/logo.jpeg" alt="" className="absolute left-1/2 top-0 w-[45px] max-w-none -translate-x-1/2" />
+    </span>
+  ) : (
+    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-navy-900 text-lg font-extrabold text-white shadow-sm">P</span>
+  );
+}
+
+function Sidebar({ collapsed, activeTo, sections, onToggle, showLogo }: { collapsed: boolean; activeTo: string | null; sections: ReturnType<typeof visibleSections>; onToggle: () => void; showLogo: boolean }) {
   return (
-    <aside className={cx('sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-white text-navy-700 transition-[width] duration-300 md:flex', collapsed ? 'w-[76px]' : 'w-64')}>
+    <aside className={cx('sticky top-0 hidden h-dvh shrink-0 flex-col overflow-x-hidden border-r border-slate-200 bg-white text-navy-700 transition-[width] duration-300 md:flex', collapsed ? 'w-[76px]' : 'w-64')}>
       <div className={cx('flex h-16 items-center gap-3 border-b border-slate-200 px-4', collapsed && 'justify-center px-0')}>
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-navy-900 text-lg font-extrabold text-white shadow-sm">P</span>
+        <BrandMark showLogo={showLogo} />
         {!collapsed && (
           <div className="min-w-0">
             <p className="truncate text-sm font-extrabold tracking-tight text-navy-900">Pulung Sejagat</p>
@@ -186,11 +198,11 @@ function Sidebar({ collapsed, activeTo, sections, onToggle }: { collapsed: boole
           </div>
         )}
       </div>
-      <nav className="thin-scroll flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      <nav className={cx('thin-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-5', collapsed ? 'flex flex-col gap-1' : 'space-y-5')}>
         {sections.map((s) => (
-          <div key={s.title}>
+          <div key={s.title} className={collapsed ? 'flex min-w-0 flex-col gap-1' : undefined}>
             {!collapsed && <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-navy-500">{s.title}</p>}
-            <div className="space-y-0.5">
+            <div className={collapsed ? 'flex min-w-0 flex-col gap-1' : 'space-y-0.5'}>
               {s.items.map((it) => (
                 <NavEntry key={it.label + it.to} item={it} active={activeTo === it.to} collapsed={collapsed} />
               ))}
@@ -250,6 +262,7 @@ export default function AppLayout() {
   const activeSession = salesmanId ? getActiveSession(salesmanId) : null;
   void sessions;
   const bottomNav = user?.role === 'salesman';
+  const showLogo = user?.role === 'admin' || user?.role === 'superadmin';
 
   const onLogout = async () => {
     const ok = await confirm({
@@ -260,15 +273,20 @@ export default function AppLayout() {
       icon: 'sign-out-alt',
     });
     if (!ok) return;
-    logout();
-    toast.info('Anda telah keluar');
-    navigate('/login', { replace: true });
+    try {
+      await logout();
+      toast.info('Anda telah keluar');
+      navigate('/login', { replace: true });
+    } catch (error) {
+      toast.error('Gagal keluar', errorText(error));
+    }
   };
 
   const profileItems = [
-    { label: `${user?.name ?? ''}`, icon: 'user', disabled: true },
-    { label: `Role: ${ROLE_LABEL[user?.role ?? ''] ?? '-'}`, icon: 'shield-check', disabled: true },
+    { label: `${user?.name ?? ''}`, icon: 'user', staticText: true },
+    { label: `Role: ${ROLE_LABEL[user?.role ?? ''] ?? '-'}`, icon: 'shield-check', staticText: true },
     { divider: true, label: '' },
+    { label: 'Ganti Password', icon: 'lock', onSelect: () => navigate('/ganti-password') },
     { label: 'Pengaturan', icon: 'settings', onSelect: () => navigate('/pengaturan'), hidden: user?.role !== 'superadmin' },
     { divider: true, label: '' },
     { label: 'Keluar', icon: 'sign-out-alt', danger: true, onSelect: onLogout },
@@ -277,7 +295,7 @@ export default function AppLayout() {
   return (
     <div className="flex min-h-dvh bg-slate-50">
       <GpsTracker salesmanId={salesmanId} />
-      <Sidebar collapsed={collapsed} activeTo={activeTo} sections={sections} onToggle={() => setCollapsed((c) => !c)} />
+      <Sidebar collapsed={collapsed} activeTo={activeTo} sections={sections} onToggle={() => setCollapsed((c) => !c)} showLogo={showLogo} />
 
       {/* Drawer mobile */}
       {drawer && (
@@ -286,7 +304,7 @@ export default function AppLayout() {
           <aside className="absolute inset-y-0 left-0 flex w-[82%] max-w-xs animate-slide-left flex-col bg-white text-navy-700 shadow-2xl">
             <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
               <div className="flex items-center gap-3">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-navy-900 text-lg font-extrabold text-white">P</span>
+                <BrandMark showLogo={showLogo} />
                 <p className="text-sm font-extrabold text-navy-900">Pulung Sejagat</p>
               </div>
               <button onClick={() => setDrawer(false)} className="grid h-9 w-9 place-items-center rounded-lg text-navy-500 hover:bg-navy-50" aria-label="Tutup menu">

@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import AppLayout from './layouts/AppLayout';
 import type { Perm } from './services/core';
 import LoginPage from './pages/LoginPage';
+import ChangePasswordPage from './pages/ChangePasswordPage';
 import DashboardPage from './pages/DashboardPage';
 import { ProdukPage, SalesmanPage, WilayahPage, PenggunaPage } from './pages/MasterPages';
 import { OutletListPage, OutletFormPage, OutletDetailPage } from './pages/OutletPages';
@@ -68,6 +69,7 @@ export default function App() {
             <Route path="/login" element={<LoginGate />} />
             <Route element={<RequireAuth />}>
               <Route index element={<DashboardPage />} />
+              <Route path="ganti-password" element={<ChangePasswordPage />} />
               <Route path="master/produk" element={<G perms={['produk.lihat']}><ProdukPage /></G>} />
               <Route path="master/salesman" element={<G perms={['salesman.lihat']}><SalesmanPage /></G>} />
               <Route path="master/wilayah" element={<G perms={['wilayah.kelola']}><WilayahPage /></G>} />

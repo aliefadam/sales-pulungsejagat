@@ -3,8 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Models\AppRecord;
+use App\Support\FrontendPassword;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
@@ -25,6 +29,37 @@ class AuthController extends Controller
         auth()->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        return response()->noContent();
+    }
+
+    public function changePassword(Request $request): \Illuminate\Http\Response
+    {
+        $input = $request->validate([
+            'currentPassword' => ['required', 'string'],
+            'newPassword' => ['required', 'string', 'min:8', 'confirmed', 'different:currentPassword'],
+        ]);
+
+        if (! Hash::check($input['currentPassword'], $request->user()->password)) {
+            throw ValidationException::withMessages(['currentPassword' => 'Password saat ini tidak sesuai.']);
+        }
+
+        DB::transaction(function () use ($request, $input): void {
+            $user = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            $record = AppRecord::query()->where('collection', 'app_users')->get()
+                ->first(fn (AppRecord $row) => ($row->payload['username'] ?? null) === $user->username);
+            abort_unless($record, 409, 'Data akun tidak ditemukan. Hubungi Admin.');
+
+            $user->password = Hash::make($input['newPassword']);
+            $user->save();
+            $payload = $record->payload;
+            $payload['passwordHash'] = FrontendPassword::hash($input['newPassword']);
+            $record->update(['payload' => $payload]);
+        });
+
+        auth()->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
         return response()->noContent();
     }
 }

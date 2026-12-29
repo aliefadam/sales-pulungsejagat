@@ -13,13 +13,17 @@ use App\Http\Controllers\VisitController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\LocationSearchController;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Http\Request;
 
+Route::get('/auth/csrf', fn (Request $request) => response()->json(['token' => $request->session()->token()])->header('Cache-Control', 'no-store'))
+    ->middleware('web')->name('api.auth.csrf');
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('web')->name('api.auth.login');
 Route::middleware(['web', 'auth'])->group(function () {
     Route::get('/data', [RecordController::class, 'index'])->name('api.records.index');
     Route::post('/accounts', [AccountController::class, 'save'])->name('api.accounts.save');
     Route::patch('/accounts/{id}/status', [AccountController::class, 'status'])->where('id', '[A-Za-z0-9._-]+')->name('api.accounts.status');
     Route::get('/auth/user', [AuthController::class, 'user'])->name('api.auth.user');
+    Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->name('api.auth.change-password');
     Route::get('/locations/search', LocationSearchController::class)->name('api.locations.search');
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
     Route::post('/data/{collection}', [RecordController::class, 'store'])->where('collection', '[a-z_]+')->name('api.records.store');

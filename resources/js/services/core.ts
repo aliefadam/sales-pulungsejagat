@@ -1,5 +1,5 @@
-import axios from 'axios';
 import { errorText } from '../hooks/useData';
+import { postWithFreshCsrf } from '../lib/csrf';
 import { KEYS, getData, saveData, insertData, updateData, generateId, getSessionRaw, setSessionRaw, hydrate } from '../lib/storage';
 import type { AppNotification, Role, Salesman, Settings, User } from '../types';
 
@@ -164,14 +164,14 @@ export function getSalesman(id: string): Salesman | undefined {
 
 export async function login(username: string, password: string): Promise<{ ok: true; user: User } | { ok: false; error: string }> {
   try {
-    await axios.post('/api/auth/login', { username: username.trim(), password });
+    await postWithFreshCsrf('/api/auth/login', { username: username.trim(), password });
     await hydrate();
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
   const u = getData<User>(KEYS.users).find((x) => x.username.toLowerCase() === username.trim().toLowerCase() && !x.deletedAt);
   if (!u) {
-    await axios.post('/api/auth/logout').catch(() => {});
+    await postWithFreshCsrf('/api/auth/logout').catch(() => {});
     return { ok: false, error: 'Data akun tidak ditemukan. Hubungi Admin.' };
   }
   setSessionRaw({ userId: u.id, at: nowIso() });
@@ -179,10 +179,10 @@ export async function login(username: string, password: string): Promise<{ ok: t
   return { ok: true, user: u };
 }
 
-export function logout() {
+export async function logout(): Promise<void> {
   writeAudit({ module: 'Autentikasi', action: 'LOGOUT', description: 'Keluar dari aplikasi', entityId: getCurrentUser()?.id ?? '' });
+  await postWithFreshCsrf('/api/auth/logout');
   setSessionRaw(null);
-  axios.post('/api/auth/logout').catch(console.error);
 }
 
 export function writeAudit(e: { module: string; action: string; description: string; entityId?: string; changes?: string }) {

@@ -8,7 +8,7 @@ interface AuthCtx {
   user: User | null;
   salesmanId: string | null;
   login: typeof loginSvc;
-  logout: () => void;
+  logout: typeof logoutSvc;
   can: (...perms: Perm[]) => boolean;
 }
 

@@ -29,6 +29,7 @@ export function AktivitasPage() {
   const points = useData<TrackPoint>(KEYS.gpsTracking);
   const visits = useData<Visit>(KEYS.visits);
   const outlets = useData<Outlet>(KEYS.outlets);
+  const salesmen = useData<Salesman>(KEYS.salesmen);
   const sales = useData<Sale>(KEYS.sales);
   const toast = useToast();
   const confirm = useConfirm();
@@ -56,6 +57,11 @@ export function AktivitasPage() {
   const slop = salesmanId ? slopOfSales(mySales).slop : 0;
   const trail = active ? points.filter((p) => p.sessionId === active.id).sort((a, b) => a.ts.localeCompare(b.ts)) : [];
   const last = active ? lastPoint(active.id) : undefined;
+  const mapMarkers = useMemo<MapMarker[]>(() => [
+    ...outletMapMarkers(outlets.filter((outlet) => outlet.salesmanId === salesmanId), salesmen),
+    ...(last ? [{ id: 'me', lat: last.lat, lng: last.lng, label: 'Posisi terakhir', sub: `${last.source} - ${fmtTime(last.ts)}`, color: 'emerald' as const }] : []),
+  ], [outlets, salesmen, salesmanId, last]);
+  const pulseIds = useMemo(() => last ? ['me'] : [], [last?.id]);
   const mySessions = sessions.filter((s) => s.salesmanId === salesmanId).sort((a, b) => b.startAt.localeCompare(a.startAt));
   const durasi = active ? Math.round((now - new Date(active.startAt).getTime()) / 60000) : 0;
 
@@ -229,14 +235,15 @@ export function AktivitasPage() {
               </div>
             </Card>
             <Card padding={false} className="overflow-hidden">
-              <div className="p-5 pb-3"><CardHeader icon="location-pin" title="Jejak perjalanan" subtitle={active ? 'Titik lokasi selama aktivitas berjalan' : 'Akan tampil saat aktivitas dimulai'} /></div>
+              <div className="p-5 pb-3"><CardHeader icon="location-pin" title="Jejak perjalanan" subtitle="Lingkaran menunjukkan posisi Anda; segitiga menunjukkan outlet Anda." /></div>
               <LeafletMap
-                markers={last ? [{ id: 'me', lat: last.lat, lng: last.lng, label: 'Posisi terakhir', sub: `${last.source} - ${fmtTime(last.ts)}`, color: last.source === 'GPS' ? 'emerald' : 'amber' }] : []}
+                markers={mapMarkers}
                 trails={trail.length > 1 ? [{ id: 't', points: trail.map((p) => [p.lat, p.lng] as [number, number]) }] : []}
                 center={last ? [last.lat, last.lng] : [-6.5, 107.2]}
                 zoom={last ? 14 : 10}
                 height={260}
-                pulseIds={last ? ['me'] : []}
+                fitKey={`${active?.id ?? 'idle'}:${last ? 'gps' : 'none'}`}
+                pulseIds={pulseIds}
               />
             </Card>
           </div>
@@ -462,6 +469,7 @@ export function GpsPage() {
   const outlets = useData<Outlet>(KEYS.outlets);
   const today = todayStr();
   const [selected, setSelected] = useState<string | null>(null);
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [focusVersion, setFocusVersion] = useState(0);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -475,10 +483,9 @@ export function GpsPage() {
         const sess = todaySessions.find((x) => x.status === 'Aktif') ?? todaySessions[0];
         const pts = sess ? points.filter((p) => p.sessionId === sess.id).sort((a, b) => a.ts.localeCompare(b.ts)) : [];
         const last = pts[pts.length - 1];
-        const durasi = sess ? (sess.status === 'Aktif' ? Math.round((now - new Date(sess.startAt).getTime()) / 60000) : sess.durationMin) : 0;
-        return { s, sess, pts, last, durasi, active: sess?.status === 'Aktif' };
+        return { s, sess, pts, last, active: sess?.status === 'Aktif' };
       }),
-    [salesmen, sessions, points, today, now],
+    [salesmen, sessions, points, today],
   );
   const sel = info.find((i) => i.s.id === (selected ?? info.find((x) => x.active)?.s.id ?? info[0]?.s.id)) ?? info[0];
   const markers: MapMarker[] = useMemo(
@@ -511,7 +518,7 @@ export function GpsPage() {
           {info.map((i) => (
             <button
               key={i.s.id}
-              onClick={() => { setSelected(i.s.id); setFocusVersion((version) => version + 1); }}
+              onClick={() => { setSelected(i.s.id); setFocusTarget(i.s.id); setFocusVersion((version) => version + 1); }}
               className={cx('flex w-full items-center gap-3 rounded-2xl border bg-white p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md', sel?.s.id === i.s.id ? 'border-navy-400 ring-4 ring-navy-50' : 'border-slate-200')}
             >
               <div className="relative">
@@ -526,7 +533,7 @@ export function GpsPage() {
                 <p className="mt-0.5 truncate text-[11px] text-slate-500">
                   {i.last ? `Update ${relative(i.last.ts)} - ${i.sess?.source ?? ''}` : 'Belum ada lokasi hari ini'}
                 </p>
-                {i.sess && <p className="mt-0.5 text-[11px] text-slate-400">Durasi {fmtDuration(i.durasi)}</p>}
+                {i.sess && <p className="mt-0.5 text-[11px] text-slate-400">Durasi {fmtDuration(i.active ? Math.round((now - new Date(i.sess.startAt).getTime()) / 60000) : i.sess.durationMin)}</p>}
               </div>
             </button>
           ))}
@@ -538,7 +545,7 @@ export function GpsPage() {
             <div className="flex items-center justify-between p-5 pb-3">
               <CardHeader icon="location-pin" title="Peta monitoring" subtitle="Lingkaran = sales, segitiga = outlet. Warna menunjukkan sales penanggung jawab." />
             </div>
-            <LeafletMap markers={markers} trails={trail.length > 1 ? [{ id: 'trail', points: trail, color: '#1e3a8a' }] : []} height={340} zoom={11} fitMaxZoom={13} center={[-6.5, 107.2]} pulseIds={pulse} focusSalesmanId={selected} focusVersion={focusVersion} onMarkerClick={(id) => { const marker = markers.find((point) => point.id === id); if (marker?.salesmanId) { setSelected(marker.salesmanId); setFocusVersion((version) => version + 1); } }} />
+            <LeafletMap markers={markers} trails={trail.length > 1 ? [{ id: 'trail', points: trail, color: '#1e3a8a' }] : []} height={340} zoom={11} fitMaxZoom={13} center={[-6.5, 107.2]} pulseIds={pulse} focusSalesmanId={focusTarget} focusVersion={focusVersion} onMarkerClick={(id) => { const marker = markers.find((point) => point.id === id); if (marker?.salesmanId) setSelected(marker.salesmanId); }} />
             <SalesMapLegend salesmen={salesmen} />
           </Card>
 
@@ -548,7 +555,7 @@ export function GpsPage() {
                 <CardHeader icon="user" title={sel.s.name} subtitle={sel.sess ? `Mulai ${fmtDateTime(sel.sess.startAt)}` : 'Belum ada aktivitas hari ini'} actions={sel.sess ? <Badge tone={sel.sess.source === 'GPS' ? 'success' : 'warning'}>{sel.sess.source}</Badge> : undefined} />
                 <dl className="grid grid-cols-2 gap-4">
                   <KV label="Status aktivitas">{sel.active ? 'Aktif' : sel.sess ? 'Selesai' : 'Nonaktif'}</KV>
-                  <KV label="Durasi">{sel.sess ? fmtDuration(sel.durasi) : '-'}</KV>
+                  <KV label="Durasi">{sel.sess ? fmtDuration(sel.active ? Math.round((now - new Date(sel.sess.startAt).getTime()) / 60000) : sel.sess.durationMin) : '-'}</KV>
                   <KV label="Posisi terakhir">{sel.last ? `${sel.last.lat.toFixed(5)}, ${sel.last.lng.toFixed(5)}` : '-'}</KV>
                   <KV label="Waktu pembaruan">{sel.last ? fmtDateTime(sel.last.ts) : '-'}</KV>
                 </dl>
