@@ -26,7 +26,7 @@ class WarehouseStockSeeder extends Seeder
                 'id' => $stockId,
                 'createdAt' => $stock->payload['createdAt'] ?? $now,
                 'productId' => $product->record_id,
-                'qtyPack' => 100,
+                'qtyPack' => 1000,
                 'updatedAt' => $now,
             ];
             $stock->deleted_at = null;
