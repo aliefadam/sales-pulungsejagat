@@ -8,11 +8,13 @@ import { DataTable, type Column } from '../components/DataTable';
 import { Field, Select, TextArea, TextInput } from '../components/forms';
 import { LeafletMap } from '../components/charts';
 import { BrowserLocationControl, needsBrowserLocationControl } from '../components/BrowserLocationControl';
-import type { Outlet, Payment, Receivable, Sale, Salesman, Territory, Visit, Product } from '../types';
-import { fmtDate, fmtDateTime, rupiah, angka } from '../lib/utils';
+import type { Outlet, Payment, Receivable, Sale, Salesman, Territory, Visit } from '../types';
+import { fmtDate, fmtDateTime, rupiah, angka, isValidPhone } from '../lib/utils';
 import { archiveOutlet, assignOutlet, findDuplicateOutlets, restoreOutlet, saveOutlet, DuplicateOutletError, type OutletInput } from '../services/master';
 import { getRequiredGeo } from '../services/field';
 import { VisitPhotoThumbnails } from '../components/VisitPhotoThumbnails';
+import { VisitPhotoField } from '../components/VisitPhotoField';
+import { outletPhotoUrl, uploadOutletPhoto } from '../services/outletPhoto';
 import { productById, qtyLabel } from '../services/inventory';
 
 const PAY_KIND: Record<string, string> = { PENJUALAN: 'Penjualan Baru', PENAGIHAN: 'Penagihan Piutang' };
@@ -171,6 +173,8 @@ export function OutletFormPage() {
     salesmanId: editing?.salesmanId ?? (isSalesman ? salesmanId ?? '' : salesmen[0]?.id ?? ''),
   });
   const [errs, setErrs] = useState<Record<string, string>>({});
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [removeExistingPhoto, setRemoveExistingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationAttempt, setLocationAttempt] = useState(0);
@@ -197,7 +201,7 @@ export function OutletFormPage() {
       return;
     }
     setF((prev) => ({ ...prev, lat: lat.toFixed(6), lng: lng.toFixed(6) }));
-    setErrs((prev) => ({ ...prev, lat: '', lng: '' }));
+    setErrs((prev) => ({ ...prev, location: '' }));
     toast.success('Lokasi perangkat diambil', 'Pastikan posisi pada peta sesuai dengan lokasi toko.');
   };
 
@@ -227,7 +231,7 @@ export function OutletFormPage() {
     toast.warning('Lokasi perangkat belum tersedia', error.message || 'Periksa izin lokasi browser lalu coba lagi.');
   };
 
-  const buildPayload = (): OutletInput => ({
+  const buildPayload = (photoId?: string | null): OutletInput => ({
     name: f.name,
     owner: f.owner,
     phone: f.phone,
@@ -236,19 +240,25 @@ export function OutletFormPage() {
     lng: Number(f.lng),
     salesmanId: isSalesman ? salesmanId ?? '' : f.salesmanId,
     notes: f.notes,
+    photoId,
   });
 
-  const persist = (force: boolean) => {
+  const persist = async (force: boolean) => {
     setSaving(true);
     try {
-      const row = saveOutlet(buildPayload(), editing?.id, force);
+      if (!force) {
+        const matches = findDuplicateOutlets({ name: f.name, phone: f.phone, lat: Number(f.lat), lng: Number(f.lng) }, editing?.id);
+        if (matches.length) throw new DuplicateOutletError(matches);
+      }
+      const photoId = photos[0] ? await uploadOutletPhoto(photos[0]) : removeExistingPhoto ? null : editing?.photoId;
+      const row = saveOutlet(buildPayload(photoId), editing?.id, force);
       toast.success(editing ? 'Data outlet diperbarui' : 'Outlet berhasil didaftarkan', `${row.name} siap digunakan untuk transaksi.`);
       navigate(`/outlet/${row.id}`);
     } catch (e) {
       if (e instanceof DuplicateOutletError) {
         setDupes(e.dups);
       } else {
-        toast.error('Data outlet belum valid', errorText(e));
+        toast.error('Outlet gagal disimpan', errorText(e));
       }
     } finally {
       setSaving(false);
@@ -259,17 +269,16 @@ export function OutletFormPage() {
     const e: Record<string, string> = {};
     if (f.name.trim().length < 3) e.name = 'Nama toko minimal 3 karakter';
     if (f.owner.trim().length < 3) e.owner = 'Nama pemilik minimal 3 karakter';
-    if (!f.phone.trim()) e.phone = 'Nomor telepon wajib diisi';
+    if (!isValidPhone(f.phone)) e.phone = 'Nomor telepon harus 9–18 karakter yang valid';
     if (f.address.trim().length < 8) e.address = 'Alamat lengkap minimal 8 karakter';
-    if (!Number(f.lat) || Math.abs(Number(f.lat)) > 90) e.lat = 'Latitude tidak valid';
-    if (!Number(f.lng) || Math.abs(Number(f.lng)) > 180) e.lng = 'Longitude tidak valid';
+    if (!f.lat || !f.lng || !Number.isFinite(Number(f.lat)) || !Number.isFinite(Number(f.lng)) || Math.abs(Number(f.lat)) > 90 || Math.abs(Number(f.lng)) > 180) e.location = 'Ambil lokasi perangkat sebelum menyimpan outlet.';
     if (!isSalesman && !f.salesmanId) e.salesmanId = 'Salesman penanggung jawab wajib dipilih';
     setErrs(e);
     if (Object.keys(e).length) {
       toast.error('Periksa kembali form', 'Ada data wajib yang belum lengkap atau tidak valid.');
       return;
     }
-    persist(false);
+    void persist(false);
   };
 
   return (
@@ -305,12 +314,6 @@ export function OutletFormPage() {
             <Field label="Alamat Lengkap" required error={errs.address} className="sm:col-span-2">
               <TextArea value={f.address} onChange={(e) => set('address', e.target.value)} placeholder="Jalan, nomor, RT/RW, kelurahan, kecamatan" error={!!errs.address} />
             </Field>
-            <Field label="Latitude" required error={errs.lat}>
-              <TextInput type="number" step="any" value={f.lat} onChange={(e) => set('lat', e.target.value)} error={!!errs.lat} />
-            </Field>
-            <Field label="Longitude" required error={errs.lng}>
-              <TextInput type="number" step="any" value={f.lng} onChange={(e) => set('lng', e.target.value)} error={!!errs.lng} />
-            </Field>
             <div className="sm:col-span-2">
               {useBrowserLocation ? (
                 <BrowserLocationControl
@@ -325,7 +328,18 @@ export function OutletFormPage() {
                 </Button>
               )}
               {locating && <p className="mt-2 text-xs text-slate-500" role="status">Menunggu koordinat asli perangkat hingga 40 detik{locationAttempt > 1 ? ` (percobaan ${locationAttempt})` : ''}...</p>}
+              {f.lat && f.lng && <p className="mt-2 text-xs font-medium text-emerald-700" role="status">Lokasi outlet siap disimpan. Periksa posisi pada peta.</p>}
+              {errs.location && <p className="mt-2 text-xs font-medium text-rose-600" role="alert">{errs.location}</p>}
             </div>
+            <Field label="Foto outlet (opsional)" className="sm:col-span-2">
+              {editing?.photoId && !removeExistingPhoto && photos.length === 0 && (
+                <div className="mb-3 flex items-center gap-3">
+                  <a href={outletPhotoUrl(editing.photoId)} target="_blank" rel="noreferrer"><img src={outletPhotoUrl(editing.photoId)} alt="Foto outlet saat ini" className="h-20 w-20 rounded-xl border border-slate-200 object-cover" /></a>
+                  <Button type="button" variant="secondary" onClick={() => setRemoveExistingPhoto(true)}>Hapus foto</Button>
+                </div>
+              )}
+              <VisitPhotoField value={photos} onChange={setPhotos} maxPhotos={1} subject="outlet" />
+            </Field>
             <Field label="Catatan" className="sm:col-span-2">
               <TextArea value={f.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Catatan tambahan (opsional)" />
             </Field>
@@ -383,7 +397,7 @@ export function OutletFormPage() {
               variant="primary"
               onClick={() => {
                 setDupes(null);
-                persist(true);
+                void persist(true);
               }}
             >
               Tetap simpan
@@ -562,6 +576,7 @@ export function OutletDetailPage() {
               <KV label="Koordinat">{o.lat.toFixed(6)}, {o.lng.toFixed(6)}</KV>
               <KV label="Wilayah">{terr?.name ?? '-'}</KV>
               <KV label="Catatan">{o.notes || '-'}</KV>
+              {o.photoId && <div className="sm:col-span-2"><dt className="mb-2 text-xs font-semibold text-slate-500">Foto outlet</dt><dd><a href={outletPhotoUrl(o.photoId)} target="_blank" rel="noreferrer"><img src={outletPhotoUrl(o.photoId)} alt={`Foto ${o.name}`} className="h-24 w-24 rounded-xl border border-slate-200 object-cover" /></a></dd></div>}
             </dl>
           </Card>
           <div className="space-y-5">

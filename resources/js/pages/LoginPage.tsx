@@ -3,20 +3,12 @@ import { useAuth } from '../context/AuthContext';
 import { Button, Icon, useToast, cx } from '../components/ui';
 import { Field, TextInput } from '../components/forms';
 import { ROLE_LABEL } from '../lib/utils';
-
-const DEMO = [
-  { role: 'superadmin', username: 'superadmin', password: 'super123', desc: 'Akses penuh seluruh modul dan pengaturan' },
-  { role: 'admin', username: 'admin', password: 'admin123', desc: 'Master data, outlet, target, dan laporan' },
-  { role: 'warehouse', username: 'gudang1', password: 'gudang123', desc: 'Stok gudang, penerimaan, permintaan, pengembalian' },
-  { role: 'finance', username: 'finance', password: 'finance123', desc: 'Setoran, verifikasi, rekonsiliasi, piutang' },
-  { role: 'supervisor', username: 'spv1', password: 'spv123', desc: 'Monitoring GPS, kunjungan, dan target' },
-  { role: 'salesman', username: 'sales1', password: 'sales123', desc: 'Aktivitas lapangan, penjualan, penagihan, setoran' },
-];
+import { seedAccounts } from '../lib/demoAccounts';
 
 const FEATURES = [
-  { icon: 'boxes', title: 'Inventory terkontrol', text: 'Stok gudang dan stok salesman berubah hanya setelah serah terima dikonfirmasi.' },
+  { icon: 'shop', title: 'Data outlet tertata', text: 'Informasi outlet, penanggung jawab, dan wilayah penjualan mudah ditemukan.' },
   { icon: 'receipt', title: 'Penjualan & piutang otomatis', text: 'Pembayaran sebagian, penagihan, dan sisa piutang dihitung otomatis.' },
-  { icon: 'money-bill-wave', title: 'Setoran & rekonsiliasi', text: 'Setoran harian diverifikasi Finance dan selisih langsung terlihat.' },
+  { icon: 'badge-check', title: 'Closing harian', text: 'Rangkuman penjualan dan aktivitas membantu menyelesaikan kerja setiap hari.' },
   { icon: 'map-marker', title: 'Monitoring lapangan', text: 'Aktivitas, kunjungan outlet, dan target penjualan dalam satu layar.' },
 ];
 
@@ -49,7 +41,7 @@ export default function LoginPage() {
   return (
     <div className="min-h-dvh bg-slate-50 lg:grid lg:h-dvh lg:min-h-0 lg:grid-cols-[1.05fr_1fr] lg:overflow-hidden">
       {/* Panel brand */}
-      <aside className="relative hidden overflow-hidden bg-navy-950 p-8 text-white lg:flex lg:flex-col lg:justify-between xl:p-10">
+      <aside className="relative hidden overflow-hidden bg-navy-950 p-8 text-white lg:flex lg:flex-col xl:p-10">
         <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full border border-white/5" />
         <div className="absolute -bottom-32 -left-16 h-96 w-96 rounded-full border border-white/5" />
         <div className="relative flex items-center gap-3">
@@ -59,7 +51,7 @@ export default function LoginPage() {
             <p className="text-[11px] uppercase tracking-[0.18em] text-slate-400">Manajemen Distribusi & Penjualan</p>
           </div>
         </div>
-        <div className="relative max-w-md">
+        <div className="relative my-auto max-w-md">
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight xl:text-4xl">Kelola distribusi dari gudang sampai outlet.</h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-400">
             Satu platform untuk stok, penjualan, piutang, setoran harian, dan pemantauan salesman di lapangan.
@@ -78,9 +70,6 @@ export default function LoginPage() {
             ))}
           </ul>
         </div>
-        <p className="relative rounded-xl border border-white/10 bg-white/5 p-3 text-[11px] leading-relaxed text-slate-400">
-          Seluruh data operasional tersimpan aman di database MySQL dan dapat digunakan lintas perangkat sesuai hak akses akun.
-        </p>
       </aside>
 
       {/* Form */}
@@ -91,7 +80,7 @@ export default function LoginPage() {
             <p className="text-base font-extrabold tracking-tight text-slate-900">Pulung Sejagat</p>
           </div>
           <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">Masuk ke akun Anda</h2>
-          <p className="mt-1.5 text-sm text-slate-500">Gunakan akun yang diberikan Admin atau pilih akun demo di bawah.</p>
+          <p className="mt-1.5 text-sm text-slate-500">{seedAccounts.length ? 'Gunakan akun yang diberikan Admin atau pilih akun awal di bawah.' : 'Gunakan akun yang diberikan Admin.'}</p>
 
           <form onSubmit={submit} className="mt-5 space-y-4">
             <Field label="Username" required>
@@ -126,14 +115,14 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6">
+          {seedAccounts.length > 0 && <div className="mt-6">
             <div className="mb-2 flex items-center gap-3">
               <span className="h-px flex-1 bg-slate-200" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Akun demo per role</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Akun awal per role</span>
               <span className="h-px flex-1 bg-slate-200" />
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
-              {DEMO.map((d) => (
+              {seedAccounts.map((d) => (
                 <button
                   key={d.username}
                   type="button"
@@ -158,7 +147,7 @@ export default function LoginPage() {
               ))}
             </div>
             <p className="mt-2 text-center text-[11px] text-slate-400">Klik salah satu akun untuk mengisi form otomatis.</p>
-          </div>
+          </div>}
         </div>
       </main>
     </div>

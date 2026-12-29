@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from './ui';
 import { prepareVisitPhoto } from '../services/visitPhoto';
 
-export function VisitPhotoField({ value, onChange }: { value: File[]; onChange: (files: File[]) => void }) {
+export function VisitPhotoField({ value, onChange, maxPhotos = 3, subject = 'kunjungan' }: { value: File[]; onChange: (files: File[]) => void; maxPhotos?: number; subject?: string }) {
   const galleryRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -33,7 +33,7 @@ export function VisitPhotoField({ value, onChange }: { value: File[]; onChange: 
   };
 
   const openCamera = async () => {
-    if (value.length >= 3) return;
+    if (value.length >= maxPhotos) return;
     setError(null);
     if (!window.isSecureContext) {
       setError('Kamera memerlukan HTTPS atau localhost. Buka situs melalui HTTPS lalu coba lagi.');
@@ -68,18 +68,18 @@ export function VisitPhotoField({ value, onChange }: { value: File[]; onChange: 
       return;
     }
     closeCamera();
-    await pick([new File([blob], 'foto-kunjungan.jpg', { type: 'image/jpeg' })]);
+    await pick([new File([blob], `foto-${subject}.jpg`, { type: 'image/jpeg' })]);
   };
 
   const pick = async (files: File[]) => {
     if (files.length === 0 || processing) return;
-    const remaining = 3 - value.length;
+    const remaining = maxPhotos - value.length;
     if (remaining <= 0) {
-      setError('Maksimal 3 foto kunjungan.');
+      setError(`Maksimal ${maxPhotos} foto ${subject}.`);
       return;
     }
     setProcessing(true);
-    setError(files.length > remaining ? `Maksimal 3 foto. ${remaining} foto pertama akan ditambahkan.` : null);
+    setError(files.length > remaining ? `Maksimal ${maxPhotos} foto. ${remaining} foto pertama akan ditambahkan.` : null);
     try {
       const prepared = await Promise.all(files.slice(0, remaining).map(prepareVisitPhoto));
       onChange([...value, ...prepared]);
@@ -93,23 +93,23 @@ export function VisitPhotoField({ value, onChange }: { value: File[]; onChange: 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2.5">
-        <Button type="button" variant="outline" icon="camera" loading={processing} disabled={value.length >= 3} onClick={() => { void openCamera(); }}>Kamera</Button>
-        <Button type="button" variant="secondary" icon="picture" disabled={processing || value.length >= 3} onClick={() => galleryRef.current?.click()}>Galeri</Button>
-        <input ref={galleryRef} type="file" accept="image/*" multiple className="hidden" tabIndex={-1} aria-hidden="true" onChange={(event) => { void pick(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
-        <span className="text-xs text-slate-500">{value.length}/3 foto</span>
+        <Button type="button" variant="outline" icon="camera" loading={processing} disabled={value.length >= maxPhotos} onClick={() => { void openCamera(); }}>Kamera</Button>
+        <Button type="button" variant="secondary" icon="picture" disabled={processing || value.length >= maxPhotos} onClick={() => galleryRef.current?.click()}>Galeri</Button>
+        <input ref={galleryRef} type="file" accept="image/*" multiple={maxPhotos > 1} className="hidden" tabIndex={-1} aria-hidden="true" onChange={(event) => { void pick(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+        <span className="text-xs text-slate-500">{value.length}/{maxPhotos} foto</span>
       </div>
       {previews.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2.5">
           {previews.map((url, index) => (
             <div key={url} className="relative rounded-xl border border-slate-200 bg-slate-50 p-1.5">
-              <img src={url} alt={`Pratinjau foto kunjungan ${index + 1}`} className="h-20 w-20 rounded-lg object-cover" />
+              <img src={url} alt={`Pratinjau foto ${subject} ${index + 1}`} className="h-20 w-20 rounded-lg object-cover" />
               <button type="button" onClick={() => onChange(value.filter((_, i) => i !== index))} aria-label={`Hapus foto ${index + 1}`} className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-rose-600 text-xs text-white shadow-sm hover:bg-rose-700">×</button>
             </div>
           ))}
         </div>
       )}
       {error && <p className="mt-2 text-xs font-medium text-rose-600" role="alert">{error}</p>}
-      <Modal open={cameraOpen} onClose={closeCamera} title="Ambil foto kunjungan" subtitle="Arahkan kamera ke outlet lalu ambil foto." size="sm" footer={<><Button variant="secondary" onClick={closeCamera}>Batal</Button><Button icon="camera" onClick={() => { void capture(); }}>Ambil Foto</Button></>}>
+      <Modal open={cameraOpen} onClose={closeCamera} title={`Ambil foto ${subject}`} subtitle="Arahkan kamera ke outlet lalu ambil foto." size="sm" footer={<><Button variant="secondary" onClick={closeCamera}>Batal</Button><Button icon="camera" onClick={() => { void capture(); }}>Ambil Foto</Button></>}>
         <video ref={videoRef} autoPlay muted playsInline className="aspect-[4/3] w-full rounded-xl bg-slate-900 object-cover" />
       </Modal>
     </div>

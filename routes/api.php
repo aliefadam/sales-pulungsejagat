@@ -8,20 +8,26 @@ use App\Http\Controllers\SalesClosingController;
 use App\Http\Controllers\TransactionCleanupController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\VisitPhotoController;
+use App\Http\Controllers\OutletPhotoController;
 use App\Http\Controllers\VisitController;
+use App\Http\Controllers\AccountController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('web')->name('api.auth.login');
 Route::get('/data', [RecordController::class, 'index'])->name('api.records.index');
 Route::middleware(['web', 'auth'])->group(function () {
+    Route::post('/accounts', [AccountController::class, 'save'])->name('api.accounts.save');
+    Route::patch('/accounts/{id}/status', [AccountController::class, 'status'])->where('id', '[A-Za-z0-9._-]+')->name('api.accounts.status');
     Route::get('/auth/user', [AuthController::class, 'user'])->name('api.auth.user');
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
     Route::post('/data/{collection}', [RecordController::class, 'store'])->where('collection', '[a-z_]+')->name('api.records.store');
     Route::post('/stock-issues', [StockIssueController::class, 'store'])->name('api.stock-issues.store');
     Route::post('/sales', [SaleController::class, 'store'])->name('api.sales.store');
     Route::post('/visit-photos', [VisitPhotoController::class, 'store'])->name('api.visit-photos.store');
+    Route::post('/outlet-photos', [OutletPhotoController::class, 'store'])->name('api.outlet-photos.store');
     Route::post('/visits', [VisitController::class, 'store'])->name('api.visits.store');
     Route::get('/visit-photos/{id}', [VisitPhotoController::class, 'show'])->where('id', '[A-Za-z0-9]+')->name('api.visit-photos.show');
+    Route::get('/outlet-photos/{id}', [OutletPhotoController::class, 'show'])->where('id', '[A-Za-z0-9]+')->name('api.outlet-photos.show');
     Route::post('/finance-handovers', [FinanceHandoverController::class, 'store'])->name('api.finance-handovers.store');
     Route::post('/sales-closing', [SalesClosingController::class, 'store'])->name('api.sales-closing.store');
     Route::delete('/transactions', [TransactionCleanupController::class, 'destroy'])->name('api.transactions.destroy');

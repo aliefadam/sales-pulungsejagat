@@ -52,6 +52,7 @@ export type OutletStatus = 'Aktif' | 'Diarsipkan';
 
 export interface Outlet extends Base {
   code: string;
+  photoId?: string | null;
   name: string;
   owner: string;
   phone: string;

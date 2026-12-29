@@ -7,7 +7,7 @@ import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Icon, Modal, PageH
 import type { Tone } from '../lib/utils';
 import { DataTable, type Column } from '../components/DataTable';
 import { DatePicker, Field, QtyInput, Select, TextArea, TextInput } from '../components/forms';
-import type { Movement, Outlet, Product, ProductionReceipt, Salesman, SalesmanStock, StockBalance, StockRequest, StockReturn, User } from '../types';
+import type { Movement, Product, ProductionReceipt, Salesman, SalesmanStock, StockBalance, StockRequest, StockReturn } from '../types';
 import { angka, fmtDate, fmtDateTime, relative, todayStr } from '../lib/utils';
 import { getSettings, getSalesmanIdFor } from '../services/core';
 import {

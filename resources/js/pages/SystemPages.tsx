@@ -8,6 +8,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { Field, Select, Switch, TextInput } from '../components/forms';
 import type { AppNotification, AuditLog } from '../types';
 import { ROLE_LABEL, downloadCsv, fmtDateTime, relative, todayStr } from '../lib/utils';
+import { seedAccounts } from '../lib/demoAccounts';
 import { getSettings, markAllNotificationsRead, markNotificationRead, notificationsFor, updateSettings } from '../services/core';
 
 // ---------- AUDIT LOG ----------
@@ -219,24 +220,17 @@ export function PengaturanPage() {
               </p>
             )}
           </Card>
-          <Card>
+          {seedAccounts.length > 0 && <Card>
             <CardHeader icon="user" title="Akun demo" subtitle="Password demo untuk pengujian setiap role" />
             <ul className="space-y-2 text-xs">
-              {[
-                ['Super Admin', 'superadmin / super123'],
-                ['Admin', 'admin / admin123'],
-                ['Warehouse', 'gudang1 / gudang123'],
-                ['Finance', 'finance / finance123'],
-                ['Supervisor', 'spv1 / spv123'],
-                ['Salesman', 'sales1 - sales6 / sales123'],
-              ].map(([r, a]) => (
-                <li key={r} className="flex justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
-                  <span className="font-semibold text-slate-700">{r}</span>
-                  <span className="font-mono text-slate-500">{a}</span>
+              {seedAccounts.map((account) => (
+                <li key={account.role} className="flex justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
+                  <span className="font-semibold text-slate-700">{ROLE_LABEL[account.role]}</span>
+                  <span className="font-mono text-slate-500">{account.username} / {account.password}</span>
                 </li>
               ))}
             </ul>
-          </Card>
+          </Card>}
         </div>
       </div>
       <p className="sr-only">{Icon.name}{Select.name}</p>

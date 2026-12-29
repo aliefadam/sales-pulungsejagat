@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData, errorText } from '../hooks/useData';
 import { KEYS } from '../lib/storage';
-import { Avatar, Badge, Button, Card, Icon, Modal, PageHeader, StatusBadge, cx, useConfirm, useToast } from '../components/ui';
+import { Avatar, Badge, Button, Card, Modal, PageHeader, StatusBadge, cx, useConfirm, useToast } from '../components/ui';
 import { DataTable, type Column } from '../components/DataTable';
 import { Field, Select, Switch, TextArea, TextInput } from '../components/forms';
 import type { Outlet, Product, Role, Salesman, Territory, User } from '../types';
@@ -261,7 +261,7 @@ export function SalesmanPage() {
     });
     if (!ok) return;
     try {
-      toggleSalesmanActive(s.id);
+      await toggleSalesmanActive(s.id);
       toast.success(s.active ? 'Salesman dinonaktifkan' : 'Salesman diaktifkan');
     } catch (e) {
       toast.error('Gagal mengubah status', errorText(e));
@@ -319,7 +319,7 @@ function SalesmanForm({ salesman, territories, onClose }: { salesman: Salesman |
   const [errs, setErrs] = useState<Record<string, string>>({});
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
 
-  const submit = () => {
+  const submit = async () => {
     const e: Record<string, string> = {};
     if (f.name.trim().length < 3) e.name = 'Nama minimal 3 karakter';
     if (!/^[a-z0-9._]{4,20}$/i.test(f.username.trim())) e.username = '4-20 karakter: huruf, angka, titik, garis bawah';
@@ -333,7 +333,7 @@ function SalesmanForm({ salesman, territories, onClose }: { salesman: Salesman |
     if (Object.keys(e).length) return;
     setSaving(true);
     try {
-      saveSalesman({ ...f, dailyTargetSlop: Number(f.dailyTargetSlop) }, salesman?.id);
+      await saveSalesman({ ...f, dailyTargetSlop: Number(f.dailyTargetSlop) }, salesman?.id);
       toast.success(salesman ? 'Data salesman diperbarui' : 'Salesman ditambahkan', f.name);
       onClose();
     } catch (err) {
@@ -398,7 +398,6 @@ export function WilayahPage() {
     { key: 'nama', header: 'Nama Wilayah', cell: (t) => <div><p className="font-semibold text-slate-900">{t.name}</p><p className="text-xs text-slate-500">{t.description}</p></div> },
     { key: 'salesman', header: 'Salesman', align: 'center', cell: (t) => <Badge tone="info">{salesmen.filter((s) => s.territoryId === t.id && s.active).length} orang</Badge> },
     { key: 'outlet', header: 'Outlet', align: 'center', cell: (t) => <Badge tone="primary">{outlets.filter((o) => o.territoryId === t.id && o.status === 'Aktif').length} outlet</Badge> },
-    { key: 'koordinat', header: 'Pusat Koordinat', cell: (t) => <span className="font-mono text-xs text-slate-600">{t.lat.toFixed(4)}, {t.lng.toFixed(4)}</span> },
   ];
 
   const onDelete = async (t: Territory) => {
@@ -444,8 +443,6 @@ function TerritoryForm({ territory, onClose }: { territory: Territory | null; on
     code: territory?.code ?? '',
     name: territory?.name ?? '',
     description: territory?.description ?? '',
-    lat: String(territory?.lat ?? -6.2),
-    lng: String(territory?.lng ?? 106.8),
   });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
@@ -457,7 +454,7 @@ function TerritoryForm({ territory, onClose }: { territory: Territory | null; on
     if (Object.keys(e).length) return;
     setSaving(true);
     try {
-      await saveTerritory({ ...f, lat: Number(f.lat), lng: Number(f.lng) }, territory?.id);
+      await saveTerritory({ ...f, lat: territory?.lat ?? 0, lng: territory?.lng ?? 0 }, territory?.id);
       toast.success(territory ? 'Wilayah diperbarui' : 'Wilayah ditambahkan');
       onClose();
     } catch (err) {
@@ -485,12 +482,6 @@ function TerritoryForm({ territory, onClose }: { territory: Territory | null; on
         <Field label="Nama Wilayah" required error={errs.name}>
           <TextInput value={f.name} onChange={(e) => set('name', e.target.value)} error={!!errs.name} />
         </Field>
-        <Field label="Latitude Pusat" hint="Dipakai sebagai pusat simulasi GPS">
-          <TextInput type="number" step="any" value={f.lat} onChange={(e) => set('lat', e.target.value)} />
-        </Field>
-        <Field label="Longitude Pusat">
-          <TextInput type="number" step="any" value={f.lng} onChange={(e) => set('lng', e.target.value)} />
-        </Field>
         <Field label="Deskripsi" className="sm:col-span-2">
           <TextArea value={f.description} onChange={(e) => set('description', e.target.value)} />
         </Field>
@@ -500,19 +491,17 @@ function TerritoryForm({ territory, onClose }: { territory: Territory | null; on
 }
 
 // ---------- PENGGUNA ----------
-const MANAGED_ROLES: Role[] = ['superadmin', 'admin', 'warehouse', 'finance', 'supervisor'];
+const MANAGED_ROLES: Role[] = ['admin', 'salesman', 'warehouse', 'finance', 'supervisor'];
 
 export function PenggunaPage() {
   const { user } = useAuth();
-  const users = useData<User>(KEYS.users).filter((u) => u.role !== 'salesman');
+  const users = useData<User>(KEYS.users).filter((u) => u.role !== 'superadmin');
   const confirm = useConfirm();
   const toast = useToast();
   const [role, setRole] = useState('all');
   const [editing, setEditing] = useState<User | 'new' | null>(null);
-  const isAdmin = user?.role === 'admin';
-  const roleOptions = (isAdmin ? MANAGED_ROLES.filter((r) => r !== 'superadmin' && r !== 'admin') : MANAGED_ROLES).map((r) => ({ value: r, label: ROLE_LABEL[r] }));
+  const roleOptions = MANAGED_ROLES.map((r) => ({ value: r, label: r === 'salesman' ? 'Sales' : ROLE_LABEL[r] }));
   const rows = useMemo(() => users.filter((u) => role === 'all' || u.role === role), [users, role]);
-  const canTouch = (u: User) => !(isAdmin && (u.role === 'admin' || u.role === 'superadmin'));
 
   const columns: Column<User>[] = [
     {
@@ -542,7 +531,7 @@ export function PenggunaPage() {
     });
     if (!ok) return;
     try {
-      toggleUserActive(u.id);
+      await toggleUserActive(u.id);
       toast.success(u.active ? 'Akun dinonaktifkan' : 'Akun diaktifkan');
     } catch (e) {
       toast.error('Gagal mengubah status akun', errorText(e));
@@ -551,7 +540,7 @@ export function PenggunaPage() {
 
   return (
     <>
-      <PageHeader title="Pengguna Sistem" subtitle="Akun Super Admin, Admin, Warehouse, Finance, dan Supervisor. Akun salesman dikelola di menu Salesman." />
+      <PageHeader title="Pengguna Sistem" subtitle="Kelola akun Admin, Sales, Warehouse, Finance, dan Supervisor. Akun Sales juga tercatat di Master Salesman." />
       <DataTable
         rows={rows}
         columns={columns}
@@ -565,8 +554,8 @@ export function PenggunaPage() {
         filters={<Select value={role} onChange={setRole} options={[{ value: 'all', label: 'Semua role' }, ...roleOptions]} className="w-44" />}
         toolbarExtra={<Button icon="user-add" onClick={() => setEditing('new')}>Tambah Pengguna</Button>}
         actions={(u) => [
-          { label: 'Ubah data', icon: 'pencil', disabled: !canTouch(u), onSelect: () => setEditing(u) },
-          { label: u.active ? 'Nonaktifkan' : 'Aktifkan', icon: u.active ? 'ban' : 'check-circle', danger: u.active, disabled: !canTouch(u) || u.id === user?.id, onSelect: () => onToggle(u) },
+          { label: 'Ubah data', icon: 'pencil', onSelect: () => setEditing(u) },
+          { label: u.active ? 'Nonaktifkan' : 'Aktifkan', icon: u.active ? 'ban' : 'check-circle', danger: u.active, disabled: u.id === user?.id, onSelect: () => onToggle(u) },
         ]}
         emptyTitle="Belum ada pengguna"
         emptyDesc="Tambahkan akun pengguna sesuai kewenangan."
@@ -578,29 +567,40 @@ export function PenggunaPage() {
 
 function UserForm({ target, roles, onClose }: { target: User | null; roles: { value: string; label: string }[]; onClose: () => void }) {
   const toast = useToast();
+  const territories = useData<Territory>(KEYS.territories);
+  const salesmen = useData<Salesman>(KEYS.salesmen);
+  const linkedSalesman = salesmen.find((salesman) => salesman.userId === target?.id);
   const [saving, setSaving] = useState(false);
   const [f, setF] = useState({
     name: target?.name ?? '',
     username: target?.username ?? '',
-    role: (target?.role ?? roles[0]?.value ?? 'warehouse') as Role,
+    role: (target?.role ?? roles[0]?.value ?? 'admin') as Role,
     phone: target?.phone ?? '',
     password: '',
     active: target?.active ?? true,
+    address: linkedSalesman?.address ?? '',
+    territoryId: linkedSalesman?.territoryId ?? territories[0]?.id ?? '',
+    dailyTargetSlop: String(linkedSalesman?.dailyTargetSlop ?? 10),
   });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const set = (k: keyof typeof f, v: any) => setF((p) => ({ ...p, [k]: v }));
-  const submit = () => {
+  const submit = async () => {
     const e: Record<string, string> = {};
     if (f.name.trim().length < 3) e.name = 'Nama minimal 3 karakter';
     if (!/^[a-z0-9._]{4,20}$/i.test(f.username.trim())) e.username = '4-20 karakter: huruf, angka, titik, garis bawah';
     if (!f.phone.trim()) e.phone = 'Nomor telepon wajib diisi';
     if (!target && f.password.length < 6) e.password = 'Password awal minimal 6 karakter';
     if (f.password && f.password.length < 6) e.password = 'Password minimal 6 karakter';
+    if (f.role === 'salesman') {
+      if (f.address.trim().length < 8) e.address = 'Alamat minimal 8 karakter';
+      if (!f.territoryId) e.territoryId = 'Wilayah penjualan wajib dipilih';
+      if (!Number.isInteger(Number(f.dailyTargetSlop)) || Number(f.dailyTargetSlop) < 1) e.dailyTargetSlop = 'Target minimal 1 slop';
+    }
     setErrs(e);
     if (Object.keys(e).length) return;
     setSaving(true);
     try {
-      saveUser({ ...f, username: f.username.trim().toLowerCase() }, target?.id);
+      await saveUser({ ...f, username: f.username.trim().toLowerCase(), dailyTargetSlop: Number(f.dailyTargetSlop) }, target?.id);
       toast.success(target ? 'Pengguna diperbarui' : 'Pengguna ditambahkan', f.name);
       onClose();
     } catch (err) {
@@ -629,7 +629,7 @@ function UserForm({ target, roles, onClose }: { target: User | null; roles: { va
           <TextInput value={f.username} onChange={(e) => set('username', e.target.value)} error={!!errs.username} />
         </Field>
         <Field label="Role" required>
-          <Select value={f.role} onChange={(v) => set('role', v)} options={roles} />
+          <Select value={f.role} onChange={(v) => set('role', v)} options={target ? roles.map((option) => ({ ...option, disabled: (target.role === 'salesman') !== (option.value === 'salesman') })) : roles} />
         </Field>
         <Field label="Nomor Telepon" required error={errs.phone}>
           <TextInput value={f.phone} onChange={(e) => set('phone', e.target.value)} error={!!errs.phone} />
@@ -640,11 +640,20 @@ function UserForm({ target, roles, onClose }: { target: User | null; roles: { va
         <div className="flex items-end">
           <Switch checked={f.active} onChange={(v) => set('active', v)} label="Akun aktif" description="Akun nonaktif tidak dapat login." />
         </div>
+        {f.role === 'salesman' && (
+          <>
+            <Field label="Wilayah Penjualan" required error={errs.territoryId}>
+              <Select value={f.territoryId} onChange={(value) => set('territoryId', value)} options={territories.map((territory) => ({ value: territory.id, label: territory.name }))} />
+            </Field>
+            <Field label="Target Harian (slop)" required error={errs.dailyTargetSlop}>
+              <TextInput type="number" min="1" value={f.dailyTargetSlop} onChange={(event) => set('dailyTargetSlop', event.target.value)} error={!!errs.dailyTargetSlop} />
+            </Field>
+            <Field label="Alamat" required error={errs.address} className="sm:col-span-2">
+              <TextArea value={f.address} onChange={(event) => set('address', event.target.value)} error={!!errs.address} />
+            </Field>
+          </>
+        )}
       </div>
-      <p className="mt-4 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-        <Icon name="shield-check" className="mt-0.5 text-[13px] text-navy-700" />
-        Password disimpan sebagai hash simulasi. Aplikasi ini adalah prototype dan autentikasi tidak dimaksudkan untuk produksi.
-      </p>
     </Modal>
   );
 }

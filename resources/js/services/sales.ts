@@ -309,7 +309,7 @@ export function closingStatus(salesmanId: string, date: string) {
       key: 'deposit',
       label: 'Finance telah mencatat setoran dan sisa barang',
       done: depositSubmitted,
-      detail: depositSubmitted ? `${deposit?.no} - dicatat ${handover?.recordedByName}` : 'Menunggu pencatatan serah terima oleh Finance',
+      detail: depositSubmitted ? `${deposit?.no} - dicatat ${handover?.recordedByName}` : 'Harap melapor ke finance untuk melakukan closing',
       group: 'uang',
     },
     {

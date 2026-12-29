@@ -377,6 +377,7 @@ export function ClosingPage() {
   const st = salesmanId ? closingStatus(salesmanId, today) : null;
   if (!salesmanId || !st) return null;
   const alreadyClosed = closings.some((c) => c.salesmanId === salesmanId && c.date === today);
+  const visibleChecks = st.checks.filter((c) => c.key !== 'stock' && c.key !== 'wh');
   const checklistComplete = st.stockDone && st.depositSubmitted && st.activityDone && st.warehouseDone;
   const canClose = checklistComplete && !alreadyClosed;
   const submitClose = async () => {
@@ -397,7 +398,7 @@ export function ClosingPage() {
         <Card>
           <CardHeader icon="list-check" title="Checklist" />
           <ul className="space-y-2.5">
-            {st.checks.map((c) => (
+            {visibleChecks.map((c) => (
               <li key={c.key} className={cx('flex items-start gap-3 rounded-xl border p-3.5', c.done ? 'border-emerald-100 bg-emerald-50/40' : 'border-slate-200')}>
                 <span className={cx('mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full', c.done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500')}>
                   <Icon name={c.done ? 'check' : 'minus-small'} className="text-[12px]" />
@@ -420,12 +421,12 @@ export function ClosingPage() {
       <div className="mt-5">
         <Card>
           <CardHeader icon="badge-check" title="Closing" subtitle="Tersedia setelah serah terima dicatat Finance dan aktivitas selesai" />
-          <ProgressBar value={st.checks.filter((c) => c.done).length} max={st.checks.length} tone={checklistComplete ? 'success' : 'primary'} height={8} />
-          <p className="mt-2 text-xs text-slate-500">{st.checks.filter((c) => c.done).length} dari {st.checks.length} item selesai</p>
+          <ProgressBar value={visibleChecks.filter((c) => c.done).length} max={visibleChecks.length} tone={checklistComplete ? 'success' : 'primary'} height={8} />
+          <p className="mt-2 text-xs text-slate-500">{visibleChecks.filter((c) => c.done).length} dari {visibleChecks.length} item selesai</p>
           <Button block size="lg" className="mt-5" icon="badge-check" onClick={submitClose} disabled={!canClose}>
             {alreadyClosed ? 'Anda sudah melakukan closing hari ini' : 'Closing'}
           </Button>
-          {!canClose && !alreadyClosed && <p className="mt-3 text-center text-[11px] text-slate-400">Tunggu Finance mencatat setoran dan sisa barang, lalu selesaikan aktivitas kerja.</p>}
+          {!canClose && !alreadyClosed && <p className="mt-3 text-center text-[11px] text-slate-400">{!st.stockDone || !st.warehouseDone ? 'Masih ada serah terima barang yang perlu dibereskan bersama Finance sebelum closing.' : 'Tunggu Finance mencatat setoran dan sisa barang, lalu selesaikan aktivitas kerja.'}</p>}
         </Card>
       </div>
 

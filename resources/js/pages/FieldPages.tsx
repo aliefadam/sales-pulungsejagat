@@ -10,8 +10,8 @@ import { BarChart, HorizontalBars, LeafletMap, type MapMarker } from '../compone
 import { VisitPhotoField } from '../components/VisitPhotoField';
 import { VisitPhotoThumbnails } from '../components/VisitPhotoThumbnails';
 import { BrowserLocationControl, needsBrowserLocationControl } from '../components/BrowserLocationControl';
-import type { Outlet, Sale, Salesman, Territory, Visit, VisitResult, WorkSession, TrackPoint, Target, Product } from '../types';
-import { addDays, angka, fmtDate, fmtDateTime, fmtDuration, fmtTime, pct, rupiah, todayStr, relative, WEEKDAYS, parseDate } from '../lib/utils';
+import type { Outlet, Sale, Salesman, Visit, VisitResult, WorkSession, TrackPoint, Target } from '../types';
+import { addDays, angka, fmtDate, fmtDateTime, fmtDuration, fmtTime, pct, todayStr, relative, WEEKDAYS, parseDate } from '../lib/utils';
 import { getSalesmanIdFor, getSettings } from '../services/core';
 import { GeoAccessError, getActiveSession, lastPoint, recordVisit, saveTarget, salesSlopOn, startActivity, stopActivity, targetFor, slopOfSales } from '../services/field';
 import { productById } from '../services/inventory';

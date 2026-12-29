@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { KEYS, getData, insertData, updateData, deleteData, generateId, alive, cacheData } from '../lib/storage';
-import { hashPassword, isValidPhone, distanceMeters, rupiah } from '../lib/utils';
+import { isValidPhone, distanceMeters, rupiah } from '../lib/utils';
 import { BizError, requirePerm, writeAudit, nowIso, getCurrentUser, getSalesmanIdFor, canRole } from './core';
 import type { Outlet, Product, Role, Salesman, Territory, User, Target } from '../types';
 
@@ -103,62 +103,33 @@ export function deleteTerritory(id: string) {
 }
 
 // ---------- PENGGUNA ----------
-export function saveUser(input: { name: string; username: string; role: Role; phone: string; password?: string; active: boolean }, id?: string) {
-  const actor = requirePerm('pengguna.kelola');
-  if (input.role === 'salesman') throw new BizError('Akun salesman dikelola melalui menu Master Data > Salesman.');
-  const users = getData<User>(KEYS.users).filter((u) => !u.deletedAt);
-  const old = id ? users.find((u) => u.id === id) : undefined;
-  if (id && !old) throw new BizError('Pengguna tidak ditemukan.');
-  if (old?.role === 'salesman') throw new BizError('Akun salesman dikelola melalui menu Master Data > Salesman.');
-  if (actor.role === 'admin' && (['superadmin', 'admin'] as Role[]).includes(input.role)) {
-    throw new BizError('Admin tidak dapat membuat akun Super Admin atau Admin.');
-  }
-  if (actor.role === 'admin' && old && (['superadmin', 'admin'] as Role[]).includes(old.role)) {
-    throw new BizError('Admin tidak dapat mengubah akun Super Admin atau Admin.');
-  }
-  const username = input.username.trim().toLowerCase();
-  if (!/^[a-z0-9._]{4,20}$/.test(username)) throw new BizError('Username 4-20 karakter: huruf kecil, angka, titik, atau garis bawah.');
-  if (!input.name.trim() || input.name.trim().length < 3) throw new BizError('Nama lengkap wajib diisi (minimal 3 karakter).');
-  if (!isValidPhone(input.phone)) throw new BizError('Nomor telepon tidak valid.');
-  if (users.some((u) => u.username === username && u.id !== id)) throw new BizError(`Username ${username} sudah digunakan.`);
-  if (!old && (!input.password || input.password.length < 6)) throw new BizError('Password awal wajib diisi (minimal 6 karakter).');
-  if (input.password && input.password.length < 6) throw new BizError('Password minimal 6 karakter.');
-  const payload: Partial<User> = {
-    name: input.name.trim(),
-    username,
-    role: input.role,
-    phone: input.phone.trim(),
-    active: input.active,
-  };
-  if (input.password) payload.passwordHash = hashPassword(input.password);
-  if (old) {
-    updateData(KEYS.users, old.id, payload);
-    writeAudit({ module: 'Pengguna', action: 'UPDATE', description: `Mengubah pengguna ${username} (${input.role})`, entityId: old.id });
-    return;
-  }
-  const row = insertData<User>(KEYS.users, {
-    id: generateId('USR'),
-    createdAt: nowIso(),
-    deletedAt: null,
-    passwordHash: hashPassword(input.password!),
-    ...(payload as any),
+export async function saveUser(input: { name: string; username: string; role: Role; phone: string; password?: string; active: boolean; address?: string; territoryId?: string; dailyTargetSlop?: number }, id?: string) {
+  requirePerm('pengguna.kelola');
+  const response = await axios.post<{ data: { user: User; salesman: Salesman | null } }>('/api/accounts', {
+    ...input, id, username: input.username.trim().toLowerCase(),
   });
-  writeAudit({ module: 'Pengguna', action: 'CREATE', description: `Menambah pengguna ${username} dengan role ${input.role}`, entityId: row.id });
+  const { user, salesman } = response.data.data;
+  const users = getData<User>(KEYS.users);
+  cacheData(KEYS.users, [...users.filter((row) => row.id !== user.id), user]);
+  if (salesman) {
+    const salesmen = getData<Salesman>(KEYS.salesmen);
+    cacheData(KEYS.salesmen, [...salesmen.filter((row) => row.id !== salesman.id), salesman]);
+  }
+  writeAudit({ module: 'Pengguna', action: id ? 'UPDATE' : 'CREATE', description: `${id ? 'Mengubah' : 'Menambah'} pengguna ${user.username} (${user.role})`, entityId: user.id });
 }
 
-export function toggleUserActive(id: string) {
+export async function toggleUserActive(id: string) {
   const actor = requirePerm('pengguna.kelola');
-  const u = getData<User>(KEYS.users).find((x) => x.id === id);
-  if (!u) return;
-  if (u.id === actor.id) throw new BizError('Anda tidak dapat menonaktifkan akun sendiri.');
-  if (u.role === 'superadmin' && actor.role !== 'superadmin') throw new BizError('Hanya Super Admin yang dapat mengubah akun Super Admin.');
-  if (u.role === 'admin' && actor.role !== 'superadmin') throw new BizError('Hanya Super Admin yang dapat mengubah akun Admin.');
-  updateData(KEYS.users, id, { active: !u.active });
-  writeAudit({ module: 'Pengguna', action: 'STATUS', description: `${u.active ? 'Menonaktifkan' : 'Mengaktifkan'} akun ${u.username}`, entityId: id });
+  if (id === actor.id) throw new BizError('Anda tidak dapat menonaktifkan akun sendiri.');
+  const response = await axios.patch<{ data: { user: User; salesman: Salesman | null } }>(`/api/accounts/${id}/status`);
+  const { user, salesman } = response.data.data;
+  cacheData(KEYS.users, getData<User>(KEYS.users).map((row) => row.id === id ? user : row));
+  if (salesman) cacheData(KEYS.salesmen, getData<Salesman>(KEYS.salesmen).map((row) => row.id === salesman.id ? salesman : row));
+  writeAudit({ module: 'Pengguna', action: 'STATUS', description: `${user.active ? 'Mengaktifkan' : 'Menonaktifkan'} akun ${user.username}`, entityId: id });
 }
 
 // ---------- SALESMAN ----------
-export function saveSalesman(
+export async function saveSalesman(
   input: { name: string; username: string; password?: string; phone: string; address: string; territoryId: string; dailyTargetSlop: number },
   id?: string,
 ) {
@@ -171,90 +142,35 @@ export function saveSalesman(
   if (!getData<Territory>(KEYS.territories).some((t) => t.id === input.territoryId && !t.deletedAt)) throw new BizError('Wilayah penjualan wajib dipilih.');
   const target = Number(input.dailyTargetSlop);
   if (!Number.isInteger(target) || target < 1 || target > 10000) throw new BizError('Target harian harus bilangan bulat (slop) antara 1 - 10.000.');
-  const users = getData<User>(KEYS.users).filter((u) => !u.deletedAt);
   const salesmen = getData<Salesman>(KEYS.salesmen);
   const old = id ? salesmen.find((s) => s.id === id) : undefined;
-  if (users.some((u) => u.username === username && u.id !== old?.userId)) throw new BizError(`Username ${username} sudah digunakan.`);
+  if (getData<User>(KEYS.users).some((u) => !u.deletedAt && u.username === username && u.id !== old?.userId)) throw new BizError(`Username ${username} sudah digunakan.`);
   if (!old && (!input.password || input.password.length < 6)) throw new BizError('Password awal wajib diisi (minimal 6 karakter).');
   if (input.password && input.password.length < 6) throw new BizError('Password minimal 6 karakter.');
 
-  if (old) {
-    const uPatch: Record<string, any> = { name: input.name.trim(), username, phone: input.phone.trim() };
-    if (input.password) uPatch.passwordHash = hashPassword(input.password);
-    updateData(KEYS.users, old.userId, uPatch);
-    updateData(KEYS.salesmen, old.id, {
-      name: input.name.trim(),
-      username,
-      phone: input.phone.trim(),
-      address: input.address.trim(),
-      territoryId: input.territoryId,
-      dailyTargetSlop: target,
+  await saveUser({ ...input, username, role: 'salesman', active: old?.active ?? true, dailyTargetSlop: target }, old?.userId);
+  const saved = getData<Salesman>(KEYS.salesmen).find((salesman) => salesman.username === username);
+  if (saved && (!old || target !== old.dailyTargetSlop)) {
+    insertData<Target>(KEYS.targets, {
+      id: generateId('TGT'), createdAt: nowIso(), salesmanId: saved.id,
+      dailyTargetSlop: target, effectiveFrom: new Date().toISOString().slice(0, 10),
+      note: old ? 'Perubahan target dari data salesman' : 'Target awal salesman',
+      updatedBy: getCurrentUser()?.name ?? 'Sistem',
     });
-    if (target !== old.dailyTargetSlop) {
-      insertData<Target>(KEYS.targets, {
-        id: generateId('TGT'),
-        createdAt: nowIso(),
-        salesmanId: old.id,
-        dailyTargetSlop: target,
-        effectiveFrom: new Date().toISOString().slice(0, 10),
-        note: 'Perubahan target dari data salesman',
-        updatedBy: getCurrentUser()?.name ?? 'Sistem',
-      });
-    }
-    writeAudit({ module: 'Salesman', action: 'UPDATE', description: `Mengubah data salesman ${input.name.trim()}`, entityId: old.id });
-    return;
   }
-
-  const userId = generateId('USR');
-  const salesmanId = generateId('SLS');
-  const createdAt = nowIso();
-  insertData<User>(KEYS.users, {
-    id: userId,
-    createdAt,
-    deletedAt: null,
-    name: input.name.trim(),
-    username,
-    passwordHash: hashPassword(input.password!),
-    role: 'salesman',
-    phone: input.phone.trim(),
-    active: true,
-  });
-  const row = insertData<Salesman>(KEYS.salesmen, {
-    id: salesmanId,
-    createdAt,
-    userId,
-    name: input.name.trim(),
-    username,
-    phone: input.phone.trim(),
-    address: input.address.trim(),
-    territoryId: input.territoryId,
-    dailyTargetSlop: target,
-    active: true,
-  });
-  insertData<Target>(KEYS.targets, {
-    id: generateId('TGT'),
-    createdAt,
-    salesmanId,
-    dailyTargetSlop: target,
-    effectiveFrom: new Date().toISOString().slice(0, 10),
-    note: 'Target awal salesman',
-    updatedBy: getCurrentUser()?.name ?? 'Sistem',
-  });
-  writeAudit({ module: 'Salesman', action: 'CREATE', description: `Menambah salesman ${row.name} (${username})`, entityId: salesmanId });
 }
 
-export function toggleSalesmanActive(id: string) {
+export async function toggleSalesmanActive(id: string) {
   requirePerm('salesman.kelola');
   const s = getData<Salesman>(KEYS.salesmen).find((x) => x.id === id);
   if (!s) return;
-  updateData(KEYS.salesmen, id, { active: !s.active });
-  updateData(KEYS.users, s.userId, { active: !s.active });
-  writeAudit({ module: 'Salesman', action: 'STATUS', description: `${s.active ? 'Menonaktifkan' : 'Mengaktifkan'} salesman ${s.name}`, entityId: id });
+  await toggleUserActive(s.userId);
 }
 
 // ---------- OUTLET ----------
 export interface OutletInput {
   name: string;
+  photoId?: string | null;
   owner: string;
   phone: string;
   address: string;
@@ -326,6 +242,7 @@ export function saveOutlet(input: OutletInput, id?: string, force = false): Outl
 
   const payload = {
     name: input.name.trim(),
+    photoId: input.photoId === undefined ? old?.photoId ?? null : input.photoId,
     owner: input.owner.trim(),
     phone: input.phone.trim(),
     address: input.address.trim(),

@@ -4,10 +4,10 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../hooks/useData';
 import { KEYS, getData } from '../lib/storage';
 import { Avatar, Badge, Dropdown, Icon, Popover, Tooltip, cx, useConfirm, useToast } from '../components/ui';
-import { ROLE_LABEL, relative, fmtDateTime } from '../lib/utils';
-import { canRole, getSettings, markAllNotificationsRead, markNotificationRead, notificationsFor, type Perm } from '../services/core';
+import { ROLE_LABEL, fmtDateTime } from '../lib/utils';
+import { canRole, getSettings, type Perm } from '../services/core';
 import { addTrackingPoint, getActiveSession } from '../services/field';
-import type { AppNotification, User, WorkSession, Role } from '../types';
+import type { User, WorkSession, Role } from '../types';
 
 interface NavItem {
   label: string;
@@ -47,13 +47,13 @@ const NAV: NavSection[] = [
   {
     title: 'Inventory',
     items: [
-      { label: 'Stok Gudang', to: '/inventory/stok-gudang', icon: 'boxes', perm: 'gudang.lihat' },
+      { label: 'Stok Gudang', to: '/inventory/stok-gudang', icon: 'boxes', perm: 'gudang.lihat', except: ['admin'] },
       { label: 'Penerimaan Produksi', to: '/inventory/penerimaan', icon: 'box-check', perm: 'produksi.terima' },
       { label: 'Barang Bawaan Sales', to: '/inventory/permintaan', icon: 'clipboard-list', perm: 'permintaan.proses' },
       { label: 'Barang Bawaan Sales', to: '/inventory/permintaan', icon: 'clipboard-list', perm: 'permintaan.catat', only: ['admin', 'finance'] },
-      { label: 'Pengeluaran Stok', to: '/inventory/pengeluaran', icon: 'truck-side', perm: 'pengeluaran.lihat' },
+      { label: 'Pengeluaran Stok', to: '/inventory/pengeluaran', icon: 'truck-side', perm: 'pengeluaran.lihat', except: ['admin'] },
       { label: 'Pengembalian Stok', to: '/inventory/pengembalian', icon: 'undo', perm: 'pengembalian.verifikasi' },
-      { label: 'Stock Movement', to: '/inventory/movement', icon: 'exchange', perm: 'movement.lihat' },
+      { label: 'Stock Movement', to: '/inventory/movement', icon: 'exchange', perm: 'movement.lihat', except: ['admin'] },
       { label: 'Stok Dibawa', to: '/inventory/stok-saya', icon: 'cube', perm: 'stok.saya', only: ['salesman'] },
     ],
   },
@@ -70,9 +70,9 @@ const NAV: NavSection[] = [
   {
     title: 'Keuangan',
     items: [
-      { label: 'Setoran Salesman', to: '/setoran', icon: 'money-bill-wave', perm: 'setoran.lihat', except: ['finance'] },
+      { label: 'Setoran Salesman', to: '/setoran', icon: 'money-bill-wave', perm: 'setoran.lihat', except: ['admin', 'finance'] },
       { label: 'Daily Closing Sales', to: '/finance-closing', icon: 'badge-check', perm: 'closing.finance' },
-      { label: 'Rekonsiliasi', to: '/rekonsiliasi', icon: 'list-check', perm: 'rekonsiliasi' },
+      { label: 'Rekonsiliasi', to: '/rekonsiliasi', icon: 'list-check', perm: 'rekonsiliasi', except: ['admin', 'finance'] },
     ],
   },
   {
@@ -89,7 +89,6 @@ const NAV: NavSection[] = [
     items: [
       { label: 'Audit Log', to: '/audit', icon: 'shield-check', perm: 'audit' },
       { label: 'Pengaturan', to: '/pengaturan', icon: 'settings', perm: 'pengaturan' },
-      { label: 'Notifikasi', to: '/notifikasi', icon: 'bell', perm: 'notifikasi', except: ['salesman'] },
     ],
   },
 ];
@@ -124,7 +123,6 @@ const CRUMBS: Record<string, string> = {
   laporan: 'Reports',
   audit: 'Audit Log',
   pengaturan: 'Pengaturan',
-  notifikasi: 'Notifikasi',
 };
 
 function isVisible(item: NavItem, user: User | null): boolean {
@@ -213,74 +211,6 @@ function Sidebar({ collapsed, activeTo, sections, onToggle }: { collapsed: boole
   );
 }
 
-function NotificationBell({ user }: { user: User | null }) {
-  const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const navigate = useNavigate();
-  const raw = useData<AppNotification>(KEYS.notifications);
-  const list = useMemo(() => notificationsFor(user), [user, raw]);
-  const unread = list.filter((n) => user && !n.readBy.includes(user.id));
-  return (
-    <>
-      <button ref={setAnchor} onClick={() => setOpen((o) => !o)} className="relative grid h-10 w-10 place-items-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800" aria-label="Notifikasi">
-        <Icon name="bell" className="text-[17px]" />
-        {unread.length > 0 && (
-          <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
-            {unread.length > 9 ? '9+' : unread.length}
-          </span>
-        )}
-      </button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} width={360} align="end">
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-          <p className="text-sm font-bold text-slate-900">Notifikasi</p>
-          <button
-            onClick={() => {
-              markAllNotificationsRead(user);
-            }}
-            className="text-xs font-semibold text-navy-700 hover:underline"
-          >
-            Tandai semua dibaca
-          </button>
-        </div>
-        <ul className="thin-scroll max-h-80 divide-y divide-slate-100 overflow-y-auto">
-          {list.slice(0, 7).map((n) => {
-            const unreadItem = user && !n.readBy.includes(user.id);
-            return (
-              <li key={n.id}>
-                <button
-                  onClick={() => {
-                    markNotificationRead(n.id);
-                    setOpen(false);
-                    if (n.link) navigate(n.link);
-                  }}
-                  className={cx('flex w-full gap-3 px-4 py-3 text-left transition hover:bg-slate-50', unreadItem && 'bg-navy-50/40')}
-                >
-                  <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', unreadItem ? 'bg-navy-600' : 'bg-transparent')} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-bold text-slate-800">{n.title}</span>
-                    <span className="mt-0.5 line-clamp-2 block text-[11px] leading-relaxed text-slate-500">{n.message}</span>
-                    <span className="mt-1 block text-[10px] font-medium text-slate-400">{relative(n.createdAt)}</span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {list.length === 0 && <li className="px-4 py-8 text-center text-xs text-slate-400">Belum ada notifikasi</li>}
-        </ul>
-        <button
-          onClick={() => {
-            setOpen(false);
-            navigate('/notifikasi');
-          }}
-          className="w-full border-t border-slate-100 py-2.5 text-xs font-semibold text-navy-700 transition hover:bg-slate-50"
-        >
-          Lihat seluruh notifikasi
-        </button>
-      </Popover>
-    </>
-  );
-}
-
 export default function AppLayout() {
   const { user, salesmanId, logout } = useAuth();
   const location = useLocation();
@@ -340,7 +270,6 @@ export default function AppLayout() {
     { label: `Role: ${ROLE_LABEL[user?.role ?? ''] ?? '-'}`, icon: 'shield-check', disabled: true },
     { divider: true, label: '' },
     { label: 'Pengaturan', icon: 'settings', onSelect: () => navigate('/pengaturan'), hidden: user?.role !== 'superadmin' },
-    { label: 'Notifikasi', icon: 'bell', onSelect: () => navigate('/notifikasi') },
     { divider: true, label: '' },
     { label: 'Keluar', icon: 'sign-out-alt', danger: true, onSelect: onLogout },
   ];
@@ -423,7 +352,6 @@ export default function AppLayout() {
                 GPS {activeSession ? `aktif (${activeSession.source === 'GPS' ? 'perangkat' : 'simulasi'})` : 'nonaktif'}
               </span>
             )}
-            <NotificationBell user={user} />
             <Dropdown items={profileItems} width={228}>
               <span className="flex items-center gap-2.5 rounded-xl py-1 pl-1 pr-2 transition hover:bg-slate-100">
                 <Avatar name={user?.name ?? '?'} size="md" />

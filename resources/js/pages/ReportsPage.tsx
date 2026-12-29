@@ -569,6 +569,8 @@ const REPORTS: ReportDef[] = [
   },
 ];
 
+const VISIBLE_REPORTS = REPORTS.filter((report) => !['stok-gudang', 'penerimaan', 'pengeluaran', 'pengembalian', 'setoran'].includes(report.key));
+
 const fmtCell = (v: any, fmt?: Fmt) => {
   if (v === null || v === undefined || v === '') return <span className="text-slate-400">-</span>;
   if (fmt === 'rp') return <span className="font-semibold">{rupiah(v)}</span>;
@@ -580,7 +582,7 @@ const fmtCell = (v: any, fmt?: Fmt) => {
 
 export function LaporanPage() {
   const toast = useToast();
-  const [reportKey, setReportKey] = useState(REPORTS[0].key);
+  const [reportKey, setReportKey] = useState(VISIBLE_REPORTS[0].key);
   const [f, setF] = useState<Filters>({ from: addDays(todayStr(), -30), to: todayStr(), sm: 'all', outlet: 'all', product: 'all', wilayah: 'all', status: 'all' });
   const ctx: Ctx = {
     sales: useData<Sale>(KEYS.sales),
@@ -603,7 +605,7 @@ export function LaporanPage() {
   void useData<StockBalance>(KEYS.warehouseStock);
   void useData<Movement>(KEYS.stockMovements);
   void expectedCollection;
-  const report = REPORTS.find((r) => r.key === reportKey) ?? REPORTS[0];
+  const report = VISIBLE_REPORTS.find((r) => r.key === reportKey) ?? VISIBLE_REPORTS[0];
   const built = useMemo(() => report.build(ctx, f), [report, f, ctx.sales, ctx.payments, ctx.receivables, ctx.deposits, ctx.salesmen, ctx.outlets, ctx.products, ctx.smStock, ctx.receipts, ctx.requests, ctx.returns, ctx.visits, ctx.sessions, ctx.points, ctx.targets]);
   const rows: Record<string, any>[] = built.rows.map((r, i) => ({ ...r, _id: i }));
   const columns: Column<any>[] = built.columns.map((c) => ({
@@ -627,7 +629,7 @@ export function LaporanPage() {
       <PageHeader title="Reports" subtitle="Laporan operasional dan keuangan. Gunakan filter tanggal, salesman, outlet, produk, dan wilayah sesuai kebutuhan. Export ke CSV tersedia." />
 
       <div className="mb-5 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-        {REPORTS.map((r) => (
+        {VISIBLE_REPORTS.map((r) => (
           <button
             key={r.key}
             onClick={() => {

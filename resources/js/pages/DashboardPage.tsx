@@ -93,15 +93,15 @@ function AdminDashboard({ name, role }: { name: string; role: string }) {
   return (
     <>
       <Hello name={name} role={role} />
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <div className={cx('grid grid-cols-2 gap-3 sm:gap-4', role === 'admin' ? 'xl:grid-cols-3' : 'xl:grid-cols-4')}>
         <StatCard label="Penjualan Hari Ini" value={rupiah(totalRp)} icon="receipt" tone="primary" hint={`${todaySales.length} transaksi`} onClick={() => navigate('/penjualan')} />
         <StatCard label="Produk Terjual" value={`${angka(slopInfo.slop, 1)} slop`} icon="box" tone="info" hint={`${angka(slopInfo.packs)} pack`} />
         <StatCard label="Salesman Aktif" value={`${activeSalesmen} orang`} icon="users" tone="success" hint={`${activeSessions} sedang beraktivitas`} onClick={() => navigate('/gps')} />
         <StatCard label="Outlet" value={`${outletsActive} aktif`} icon="shop" tone="primary" hint={`${outletsArchived} diarsipkan`} onClick={() => navigate('/outlet')} />
-        <StatCard label="Total Stok Gudang" value={`${angka(whTotal)} pack`} icon="boxes" tone="info" hint={`${angka(whBatang)} batang`} onClick={() => navigate('/inventory/stok-gudang')} />
+        {role !== 'admin' && <StatCard label="Total Stok Gudang" value={`${angka(whTotal)} pack`} icon="boxes" tone="info" hint={`${angka(whBatang)} batang`} onClick={() => navigate('/inventory/stok-gudang')} />}
         <StatCard label="Total Piutang" value={rupiahShort(piutang)} icon="file-invoice" tone="warning" hint={rupiah(piutang)} onClick={() => navigate('/piutang')} />
-        <StatCard label="Total Setoran Hari Ini" value={rupiahShort(depToday)} icon="money-bill-wave" tone="success" hint={rupiah(depToday)} onClick={() => navigate('/setoran')} />
-        <StatCard label="Menunggu Verifikasi" value={`${pending} setoran`} icon="clipboard-list" tone={pending ? 'warning' : 'success'} hint="Butuh tindak lanjut Finance" onClick={() => navigate('/setoran')} />
+        {role !== 'admin' && <StatCard label="Total Setoran Hari Ini" value={rupiahShort(depToday)} icon="money-bill-wave" tone="success" hint={rupiah(depToday)} onClick={() => navigate('/setoran')} />}
+        {role !== 'admin' && <StatCard label="Menunggu Verifikasi" value={`${pending} setoran`} icon="clipboard-list" tone={pending ? 'warning' : 'success'} hint="Butuh tindak lanjut Finance" onClick={() => navigate('/setoran')} />}
       </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">

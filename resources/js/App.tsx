@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { UiProvider, Icon, Button } from './components/ui';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AppLayout from './layouts/AppLayout';
@@ -30,9 +30,7 @@ function AccessDenied() {
       <p className="text-sm font-bold text-slate-800">Akses ditolak</p>
       <p className="mt-1 max-w-sm text-xs text-slate-500">Role Anda tidak memiliki izin untuk membuka halaman ini. Gunakan menu yang tersedia untuk role Anda.</p>
       <div className="mt-5">
-        <Button variant="secondary" size="sm" icon="home" onClick={() => (window.location.hash = '#/')}>
-          Kembali ke Dashboard
-        </Button>
+        <Link to="/"><Button variant="secondary" size="sm" icon="home">Kembali ke Dashboard</Button></Link>
       </div>
     </div>
   );
@@ -49,9 +47,7 @@ function NotFound() {
       <p className="text-5xl font-extrabold text-navy-800">404</p>
       <p className="mt-2 text-sm text-slate-500">Halaman tidak ditemukan.</p>
       <div className="mt-5">
-        <Button variant="primary" size="sm" icon="home" onClick={() => (window.location.hash = '#/')}>
-          Ke Dashboard
-        </Button>
+        <Link to="/"><Button variant="primary" size="sm" icon="home">Ke Dashboard</Button></Link>
       </div>
     </div>
   );
@@ -104,6 +100,7 @@ export default function App() {
               <Route path="audit" element={<G perms={['audit']}><AuditPage /></G>} />
               <Route path="pengaturan" element={<G perms={['pengaturan']}><PengaturanPage /></G>} />
               <Route path="notifikasi" element={<G perms={['notifikasi']}><NotifikasiPage /></G>} />
+              <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>
         </AuthProvider>
