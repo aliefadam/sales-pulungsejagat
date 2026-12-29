@@ -71,6 +71,7 @@ export interface MapMarker {
   label: string;
   sub?: string;
   color?: 'emerald' | 'amber' | 'slate' | 'rose' | 'navy';
+  draggable?: boolean;
 }
 
 const COLORS: Record<string, string> = { emerald: '#10b981', amber: '#f59e0b', slate: '#94a3b8', rose: '#f43f5e', navy: '#1e3a8a' };
@@ -84,6 +85,9 @@ export function LeafletMap({
   zoom = 10,
   height = 380,
   onMarkerClick,
+  onMapClick,
+  onMarkerDragEnd,
+  followCenter = false,
   pulseIds = [],
 }: {
   markers: MapMarker[];
@@ -92,6 +96,9 @@ export function LeafletMap({
   zoom?: number;
   height?: number;
   onMarkerClick?: (id: string) => void;
+  onMapClick?: (lat: number, lng: number) => void;
+  onMarkerDragEnd?: (id: string, lat: number, lng: number) => void;
+  followCenter?: boolean;
   pulseIds?: string[];
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -133,17 +140,33 @@ export function LeafletMap({
         pulse ? `<span style="position:absolute;inset:0;border-radius:9999px;background:${c};opacity:.5;animation:pingSlow 2s infinite"></span>` : ''
       }<span style="position:absolute;inset:0;border-radius:9999px;border:3px solid #fff;background:${c};box-shadow:0 0 0 1px rgba(15,23,42,.15),0 2px 6px rgba(15,23,42,.3)"></span></div>`;
       const icon = L.divIcon({ className: '', html, iconSize: [18, 18], iconAnchor: [9, 9] });
-      L.marker([m.lat, m.lng], { icon })
+      const marker = L.marker([m.lat, m.lng], { icon, draggable: m.draggable ?? false })
         .bindPopup(`<div style="font-family:Plus Jakarta Sans,sans-serif"><b>${esc(m.label)}</b>${m.sub ? `<br/><span style="color:#64748b;font-size:12px">${esc(m.sub)}</span>` : ''}</div>`)
         .on('click', () => onMarkerClick?.(m.id))
         .addTo(layer);
+      if (m.draggable) marker.on('dragend', () => {
+        const point = marker.getLatLng();
+        onMarkerDragEnd?.(m.id, point.lat, point.lng);
+      });
     });
     if (!fittedRef.current && markers.length > 0) {
       const b = L.latLngBounds(markers.map((m) => [m.lat, m.lng] as [number, number]));
       map.fitBounds(b.pad(0.3), { maxZoom: 13 });
       fittedRef.current = true;
     }
-  }, [markers, trails, pulseIds, onMarkerClick]);
+  }, [markers, trails, pulseIds, onMarkerClick, onMarkerDragEnd]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !onMapClick) return;
+    const handleClick = (event: L.LeafletMouseEvent) => onMapClick(event.latlng.lat, event.latlng.lng);
+    map.on('click', handleClick);
+    return () => { map.off('click', handleClick); };
+  }, [onMapClick]);
+
+  useEffect(() => {
+    if (followCenter) mapRef.current?.setView(center, zoom);
+  }, [followCenter, center[0], center[1], zoom]);
 
   return <div ref={ref} style={{ height }} className="z-0 w-full overflow-hidden rounded-xl border border-slate-200" />;
 }

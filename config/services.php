@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'geocoding' => [
+        'url' => env('GEOCODING_URL', 'https://photon.komoot.io'),
+    ],
+
 ];

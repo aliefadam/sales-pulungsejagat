@@ -11,6 +11,7 @@ use App\Http\Controllers\VisitPhotoController;
 use App\Http\Controllers\OutletPhotoController;
 use App\Http\Controllers\VisitController;
 use App\Http\Controllers\AccountController;
+use App\Http\Controllers\LocationSearchController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('web')->name('api.auth.login');
@@ -19,6 +20,7 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::post('/accounts', [AccountController::class, 'save'])->name('api.accounts.save');
     Route::patch('/accounts/{id}/status', [AccountController::class, 'status'])->where('id', '[A-Za-z0-9._-]+')->name('api.accounts.status');
     Route::get('/auth/user', [AuthController::class, 'user'])->name('api.auth.user');
+    Route::get('/locations/search', LocationSearchController::class)->name('api.locations.search');
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
     Route::post('/data/{collection}', [RecordController::class, 'store'])->where('collection', '[a-z_]+')->name('api.records.store');
     Route::post('/stock-issues', [StockIssueController::class, 'store'])->name('api.stock-issues.store');

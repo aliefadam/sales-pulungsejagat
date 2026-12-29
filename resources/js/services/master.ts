@@ -219,7 +219,7 @@ export function saveOutlet(input: OutletInput, id?: string, force = false): Outl
   if (input.address.trim().length < 8) throw new BizError('Alamat lengkap wajib diisi (minimal 8 karakter).');
   const lat = Number(input.lat);
   const lng = Number(input.lng);
-  if (!lat || !lng || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new BizError('Koordinat GPS wajib diisi dengan benar.');
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new BizError('Koordinat lokasi wajib diisi dengan benar.');
 
   const salesmen = getData<Salesman>(KEYS.salesmen);
   let salesmanId = input.salesmanId;

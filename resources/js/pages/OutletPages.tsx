@@ -15,6 +15,7 @@ import { getRequiredGeo } from '../services/field';
 import { VisitPhotoThumbnails } from '../components/VisitPhotoThumbnails';
 import { VisitPhotoField } from '../components/VisitPhotoField';
 import { outletPhotoUrl, uploadOutletPhoto } from '../services/outletPhoto';
+import { searchLocations, type LocationSearchResult } from '../services/locationSearch';
 import { productById, qtyLabel } from '../services/inventory';
 
 const PAY_KIND: Record<string, string> = { PENJUALAN: 'Penjualan Baru', PENAGIHAN: 'Penagihan Piutang' };
@@ -177,12 +178,48 @@ export function OutletFormPage() {
   const [removeExistingPhoto, setRemoveExistingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<LocationSearchResult[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const lastSearchAt = useRef(0);
   const [locationAttempt, setLocationAttempt] = useState(0);
   const locationController = useRef<AbortController | null>(null);
   const useBrowserLocation = needsBrowserLocationControl();
   const [dupes, setDupes] = useState<{ outlet: Outlet; reasons: string[] }[] | null>(null);
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
   useEffect(() => () => locationController.current?.abort(), []);
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (query.length < 3) {
+      setSearching(false);
+      setSearchResults(null);
+      setSearchError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearching(true);
+    setSearchResults(null);
+    setSearchError(null);
+    const delay = Math.max(650, 1100 - (Date.now() - lastSearchAt.current));
+    const timer = window.setTimeout(async () => {
+      lastSearchAt.current = Date.now();
+      try {
+        const results = await searchLocations(query, controller.signal);
+        if (!controller.signal.aborted) setSearchResults(results);
+      } catch (error) {
+        if (!controller.signal.aborted) setSearchError(errorText(error));
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
+    }, delay);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery]);
 
   const liveDupes = useMemo(() => {
     const lat = Number(f.lat);
@@ -195,14 +232,25 @@ export function OutletFormPage() {
     return <EmptyState icon="lock" title="Outlet tidak dapat diubah" description="Salesman hanya dapat mengubah outlet miliknya yang masih aktif." action={<Button variant="secondary" onClick={() => navigate('/outlet')}>Kembali ke daftar</Button>} />;
   }
 
-  const applyDeviceLocation = (lat: number, lng: number) => {
+  const setPinLocation = (lat: number, lng: number): boolean => {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-      toast.error('Lokasi perangkat tidak valid', 'Coba ambil lokasi lagi.');
-      return;
+      toast.error('Titik lokasi tidak valid', 'Pilih titik lain dan coba lagi.');
+      return false;
     }
     setF((prev) => ({ ...prev, lat: lat.toFixed(6), lng: lng.toFixed(6) }));
     setErrs((prev) => ({ ...prev, location: '' }));
+    return true;
+  };
+
+  const applyDeviceLocation = (lat: number, lng: number) => {
+    if (!setPinLocation(lat, lng)) return;
     toast.success('Lokasi perangkat diambil', 'Pastikan posisi pada peta sesuai dengan lokasi toko.');
+  };
+
+  const chooseSearchResult = (result: LocationSearchResult) => {
+    if (!setPinLocation(result.lat, result.lng)) return;
+    setSearchResults(null);
+    setSearchError(null);
   };
 
   const useDevice = async () => {
@@ -244,6 +292,11 @@ export function OutletFormPage() {
   });
 
   const persist = async (force: boolean) => {
+    if (!f.lat || !f.lng || !Number.isFinite(Number(f.lat)) || !Number.isFinite(Number(f.lng))) {
+      setErrs((prev) => ({ ...prev, location: 'Taruh pin pada peta sebelum menyimpan outlet.' }));
+      toast.error('Pin lokasi belum dipilih', 'Cari tempat atau klik peta untuk menaruh pin.');
+      return;
+    }
     setSaving(true);
     try {
       if (!force) {
@@ -271,7 +324,7 @@ export function OutletFormPage() {
     if (f.owner.trim().length < 3) e.owner = 'Nama pemilik minimal 3 karakter';
     if (!isValidPhone(f.phone)) e.phone = 'Nomor telepon harus 9–18 karakter yang valid';
     if (f.address.trim().length < 8) e.address = 'Alamat lengkap minimal 8 karakter';
-    if (!f.lat || !f.lng || !Number.isFinite(Number(f.lat)) || !Number.isFinite(Number(f.lng)) || Math.abs(Number(f.lat)) > 90 || Math.abs(Number(f.lng)) > 180) e.location = 'Ambil lokasi perangkat sebelum menyimpan outlet.';
+    if (!f.lat || !f.lng || !Number.isFinite(Number(f.lat)) || !Number.isFinite(Number(f.lng)) || Math.abs(Number(f.lat)) > 90 || Math.abs(Number(f.lng)) > 180) e.location = 'Taruh pin pada peta sebelum menyimpan outlet. Cari tempat, klik peta, atau gunakan lokasi perangkat.';
     if (!isSalesman && !f.salesmanId) e.salesmanId = 'Salesman penanggung jawab wajib dipilih';
     setErrs(e);
     if (Object.keys(e).length) {
@@ -288,7 +341,7 @@ export function OutletFormPage() {
         subtitle={editing ? editing.code : 'Outlet langsung tersimpan dan aktif untuk transaksi. Tidak memerlukan approval.'}
         actions={<Button variant="secondary" icon="arrow-left" onClick={() => navigate(-1)}>Kembali</Button>}
       />
-      <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
+      <div>
         <Card>
           <CardHeader icon="shop" title="Informasi outlet" subtitle="Field bertanda * wajib diisi" />
           <div className="grid gap-4 sm:grid-cols-2">
@@ -314,7 +367,43 @@ export function OutletFormPage() {
             <Field label="Alamat Lengkap" required error={errs.address} className="sm:col-span-2">
               <TextArea value={f.address} onChange={(e) => set('address', e.target.value)} placeholder="Jalan, nomor, RT/RW, kelurahan, kecamatan" error={!!errs.address} />
             </Field>
-            <div className="sm:col-span-2">
+            <section className="space-y-4 border-t border-slate-100 pt-5 sm:col-span-2" aria-label="Titik lokasi outlet">
+              <CardHeader icon="location-pin" title="Titik lokasi outlet" subtitle="Cari lokasi, klik peta, atau geser pin untuk menentukan titik." />
+              <Field label="Cari alamat atau nama tempat">
+                <TextInput
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Contoh: Jalan Sunan Kudus"
+                  leftIcon="search"
+                  autoComplete="off"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={!!searchResults?.length}
+                  aria-controls="outlet-location-results"
+                />
+              </Field>
+              {searching && <p className="text-xs text-slate-500" role="status">Mencari lokasi...</p>}
+              {searchError && <p className="text-xs font-medium text-rose-600" role="alert">{searchError}</p>}
+              {searchResults && (
+                <div id="outlet-location-results" role="listbox" className="max-h-52 space-y-1 overflow-y-auto" aria-label="Hasil pencarian lokasi">
+                  {searchResults.length === 0 ? <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Lokasi tidak ditemukan. Coba kata kunci lain atau pilih titik pada peta.</p> : searchResults.map((result) => (
+                    <button key={result.id} type="button" role="option" aria-selected={false} onClick={() => chooseSearchResult(result)} className="flex w-full items-start gap-2 rounded-xl border border-slate-200 p-3 text-left text-sm leading-relaxed text-slate-700 transition hover:border-navy-300 hover:bg-navy-50">
+                      <Icon name="location-pin" className="mt-0.5 shrink-0 text-navy-700" />
+                      <span>{result.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <LeafletMap
+                markers={f.lat && f.lng ? [{ id: 'p', lat: Number(f.lat), lng: Number(f.lng), label: f.name || 'Outlet', sub: 'Geser pin untuk memperbaiki posisi', color: 'navy', draggable: true }] : []}
+                center={f.lat && f.lng ? [Number(f.lat), Number(f.lng)] : [-6.2, 106.8]}
+                zoom={f.lat && f.lng ? 15 : 10}
+                followCenter
+                onMapClick={setPinLocation}
+                onMarkerDragEnd={(_, lat, lng) => { setPinLocation(lat, lng); }}
+                height={280}
+              />
+              <p className="text-xs leading-relaxed text-slate-500">Pilih hasil pencarian atau klik peta untuk menaruh pin, lalu geser jika perlu. Data pencarian: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="font-semibold text-navy-700 hover:underline">&copy; OpenStreetMap contributors</a>. Titik digunakan untuk pemeriksaan duplikat (100 m) dan monitoring.</p>
               {useBrowserLocation ? (
                 <BrowserLocationControl
                   className="inline-block rounded-xl border border-navy-200 bg-navy-50 px-5 py-3 text-sm font-semibold text-navy-900"
@@ -330,7 +419,22 @@ export function OutletFormPage() {
               {locating && <p className="mt-2 text-xs text-slate-500" role="status">Menunggu koordinat asli perangkat hingga 40 detik{locationAttempt > 1 ? ` (percobaan ${locationAttempt})` : ''}...</p>}
               {f.lat && f.lng && <p className="mt-2 text-xs font-medium text-emerald-700" role="status">Lokasi outlet siap disimpan. Periksa posisi pada peta.</p>}
               {errs.location && <p className="mt-2 text-xs font-medium text-rose-600" role="alert">{errs.location}</p>}
-            </div>
+            </section>
+            {liveDupes.length > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 sm:col-span-2">
+                <p className="text-sm font-semibold text-amber-900">Kemungkinan outlet duplikat</p>
+                <p className="mt-1 text-xs text-amber-800">Periksa sebelum menyimpan agar tidak ada data ganda.</p>
+                <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {liveDupes.map((d) => (
+                    <li key={d.outlet.id} className="rounded-xl bg-white p-3 text-xs">
+                      <p className="font-bold text-slate-800">{d.outlet.name}</p>
+                      <p className="text-slate-500">{d.outlet.code} - {d.outlet.phone}</p>
+                      <div className="mt-1.5 flex flex-wrap gap-1">{d.reasons.map((r) => <Badge key={r} tone="warning">{r}</Badge>)}</div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <Field label="Foto outlet (opsional)" className="sm:col-span-2">
               {editing?.photoId && !removeExistingPhoto && photos.length === 0 && (
                 <div className="mb-3 flex items-center gap-3">
@@ -352,37 +456,6 @@ export function OutletFormPage() {
           </div>
         </Card>
 
-        <div className="space-y-5">
-          {liveDupes.length > 0 && (
-            <Card className="border-amber-200 bg-amber-50/60">
-              <CardHeader icon="triangle-warning" title="Kemungkinan outlet duplikat" subtitle="Periksa sebelum menyimpan agar tidak ada data ganda." />
-              <ul className="space-y-2.5">
-                {liveDupes.map((d) => (
-                  <li key={d.outlet.id} className="rounded-xl bg-white p-3 text-xs">
-                    <p className="font-bold text-slate-800">{d.outlet.name}</p>
-                    <p className="text-slate-500">{d.outlet.code} - {d.outlet.phone}</p>
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {d.reasons.map((r) => (
-                        <Badge key={r} tone="warning">{r}</Badge>
-                      ))}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-          <Card>
-            <CardHeader icon="location-pin" title="Pratinjau lokasi" />
-            <LeafletMap
-              key={`${f.lat}:${f.lng}`}
-              markers={Number(f.lat) && Number(f.lng) ? [{ id: 'p', lat: Number(f.lat), lng: Number(f.lng), label: f.name || 'Outlet', color: 'navy' }] : []}
-              center={Number(f.lat) && Number(f.lng) ? [Number(f.lat), Number(f.lng)] : [-6.2, 106.8]}
-              zoom={Number(f.lat) && Number(f.lng) ? 15 : 10}
-              height={220}
-            />
-            <p className="mt-3 text-[11px] leading-relaxed text-slate-500">Koordinat digunakan untuk pemeriksaan duplikat (radius 100 m) dan peta monitoring.</p>
-          </Card>
-        </div>
       </div>
 
       <Modal
