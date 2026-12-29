@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../hooks/useData';
+import { useMonitoringRefresh } from '../hooks/useMonitoringRefresh';
 import { KEYS } from '../lib/storage';
 import { Avatar, Badge, Button, Card, CardHeader, Icon, PageHeader, ProgressBar, StatCard, StatusBadge, cx, SectionLabel } from '../components/ui';
 import { HorizontalBars, LeafletMap, BarChart, salesmanMapColor, type MapMarker } from '../components/charts';
@@ -266,6 +267,7 @@ function FinanceDashboard({ name }: { name: string }) {
 
 // ---------- SUPERVISOR ----------
 function SupervisorDashboard({ name }: { name: string }) {
+  useMonitoringRefresh();
   const navigate = useNavigate();
   const d = useCore();
   const today = todayStr();

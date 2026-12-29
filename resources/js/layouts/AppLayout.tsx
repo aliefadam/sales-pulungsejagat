@@ -149,7 +149,7 @@ function GpsTracker({ salesmanId }: { salesmanId: string | null }) {
   useEffect(() => {
     if (!activeId) return;
     const t = setInterval(() => {
-      void addTrackingPoint(activeId);
+      void addTrackingPoint(activeId).catch((error) => console.error('Gagal menyimpan titik GPS.', error));
     }, Math.max(10, interval) * 1000);
     return () => clearInterval(t);
   }, [activeId, interval]);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData, errorText } from '../hooks/useData';
+import { useMonitoringRefresh } from '../hooks/useMonitoringRefresh';
 import { KEYS } from '../lib/storage';
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Icon, KV, Modal, PageHeader, ProgressBar, StatCard, StatusBadge, Tabs, cx, useConfirm, useToast } from '../components/ui';
 import { DataTable, type Column } from '../components/DataTable';
@@ -121,7 +122,7 @@ export function AktivitasPage() {
     });
     if (!ok) return;
     try {
-      stopActivity(active.id);
+      await stopActivity(active.id);
       toast.success('Aktivitas diselesaikan', `Durasi ${fmtDuration(durasi)}. Tracking dihentikan.`);
     } catch (e) {
       toast.error('Gagal menyelesaikan', errorText(e));
@@ -462,6 +463,7 @@ export function KunjunganBaruPage() {
 
 // ---------- GPS TRACKING (SUPERVISOR) ----------
 export function GpsPage() {
+  useMonitoringRefresh();
   const sessions = useData<WorkSession>(KEYS.workSessions);
   const points = useData<TrackPoint>(KEYS.gpsTracking);
   const salesmen = useData<Salesman>(KEYS.salesmen);
@@ -492,7 +494,7 @@ export function GpsPage() {
     () =>
       [
         ...outletMapMarkers(outlets, salesmen),
-        ...info.filter((i) => i.last).map((i) => ({
+        ...info.filter((i) => i.active && i.last).map((i) => ({
           id: i.s.id, salesmanId: i.s.id, lat: i.last!.lat, lng: i.last!.lng,
           label: i.s.name, sub: `${i.active ? 'Aktif' : 'Selesai'} - ${i.last!.source} - ${fmtTime(i.last!.ts)}`,
           color: salesmanMapColor(i.s.id, salesmen),
@@ -501,7 +503,7 @@ export function GpsPage() {
     [info, outlets, salesmen],
   );
   const pulse = useMemo(() => info.filter((i) => i.active && i.last).map((i) => i.s.id), [info]);
-  const trail = sel?.pts.map((p) => [p.lat, p.lng] as [number, number]) ?? [];
+  const trail = sel?.active ? sel.pts.map((p) => [p.lat, p.lng] as [number, number]) : [];
   const visitsSel = visits.filter((v) => v.salesmanId === sel?.s.id && v.date === today);
   const activeCount = info.filter((i) => i.active).length;
 
@@ -510,7 +512,7 @@ export function GpsPage() {
       <PageHeader title="GPS Tracking" subtitle="Posisi terakhir salesman saat aktivitas berjalan. Lokasi bertanda SIMULASI adalah simulasi prototype, bukan posisi GPS aktual." />
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
         <StatCard label="Salesman Aktif" value={`${activeCount} orang`} icon="route" tone="success" hint="Sedang beraktivitas" />
-        <StatCard label="Titik Lokasi Hari Ini" value={`${points.filter((p) => p.ts.slice(0, 10) === today).length}`} icon="location-pin" tone="info" hint="Tersimpan di LocalStorage" />
+        <StatCard label="Titik Lokasi Hari Ini" value={`${points.filter((p) => p.ts.slice(0, 10) === today).length}`} icon="location-pin" tone="info" hint="Tersimpan di server" />
         <StatCard label="Interval Tracking" value={`${getSettings().gpsIntervalSec} detik`} icon="time-past" tone="primary" hint="Diatur di Pengaturan" />
       </div>
       <div className="grid gap-5 xl:grid-cols-[360px_1fr]">

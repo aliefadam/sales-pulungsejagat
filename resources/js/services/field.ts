@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { KEYS, getData, insertData, updateData, generateId, hydrate } from '../lib/storage';
+import { KEYS, getData, cacheData, insertData, updateData, generateId, hydrate } from '../lib/storage';
 import { todayStr, rupiah } from '../lib/utils';
 import { BizError, requirePerm, getCurrentUser, getSalesmanIdFor, writeAudit, notify, nowIso, getSettings, getSalesman } from './core';
 import { productById } from './inventory';
@@ -207,52 +207,64 @@ export async function startActivity(browserPosition?: GeolocationPosition, waitO
   return { session, source };
 }
 
-export async function addTrackingPoint(sessionId: string): Promise<void> {
-  const s = getData<WorkSession>(KEYS.workSessions).find((x) => x.id === sessionId);
-  if (!s || s.status !== 'Aktif') return;
-  if (s.source !== 'GPS') return;
-  const pos = await getGeo(10000);
-  if (!pos) return;
-  const source = 'GPS';
-  const current = getData<WorkSession>(KEYS.workSessions).find((x) => x.id === sessionId);
-  if (!current || current.status !== 'Aktif') return;
-  insertData<TrackPoint>(KEYS.gpsTracking, {
-    id: generateId('GPS'),
-    createdAt: nowIso(),
-    salesmanId: s.salesmanId,
-    sessionId,
-    ts: nowIso(),
-    lat: pos.lat,
-    lng: pos.lng,
-    source,
-  });
-  updateData(KEYS.workSessions, sessionId, { lastAt: nowIso() });
+const trackingInFlight = new Map<string, Promise<void>>();
+const stoppingSessions = new Set<string>();
+
+export function addTrackingPoint(sessionId: string): Promise<void> {
+  if (stoppingSessions.has(sessionId)) return Promise.resolve();
+  const pending = trackingInFlight.get(sessionId);
+  if (pending) return pending;
+  const task = (async () => {
+    const s = getData<WorkSession>(KEYS.workSessions).find((x) => x.id === sessionId);
+    if (!s || s.status !== 'Aktif' || s.source !== 'GPS') return;
+    const pos = await getGeo(10000);
+    if (!pos || stoppingSessions.has(sessionId)) return;
+    const current = getData<WorkSession>(KEYS.workSessions).find((x) => x.id === sessionId);
+    if (!current || current.status !== 'Aktif') return;
+    const ts = nowIso();
+    const point: TrackPoint = {
+      id: generateId('GPS'), createdAt: ts, salesmanId: s.salesmanId,
+      sessionId, ts, lat: pos.lat, lng: pos.lng, source: 'GPS',
+    };
+    await axios.post(`/api/data/${KEYS.gpsTracking}`, { id: point.id, payload: point });
+    cacheData(KEYS.gpsTracking, [...getData<TrackPoint>(KEYS.gpsTracking), point]);
+    const updated = { ...current, lastAt: ts };
+    await axios.post(`/api/data/${KEYS.workSessions}`, { id: sessionId, payload: updated });
+    cacheData(KEYS.workSessions, getData<WorkSession>(KEYS.workSessions).map((row) => row.id === sessionId ? updated : row));
+  })();
+  trackingInFlight.set(sessionId, task);
+  void task.finally(() => { if (trackingInFlight.get(sessionId) === task) trackingInFlight.delete(sessionId); }).catch(() => {});
+  return task;
 }
 
-export function stopActivity(sessionId: string) {
+export async function stopActivity(sessionId: string): Promise<void> {
   const actor = requirePerm('aktivitas');
   const s = getData<WorkSession>(KEYS.workSessions).find((x) => x.id === sessionId);
   if (!s || s.status !== 'Aktif') throw new BizError('Tidak ada aktivitas yang sedang berjalan.');
   if (s.salesmanId !== getSalesmanIdFor(actor)) throw new BizError('Aktivitas ini bukan milik Anda.');
-  const end = nowIso();
-  const last = lastPoint(sessionId);
-  const durationMin = Math.max(1, Math.round((new Date(end).getTime() - new Date(s.startAt).getTime()) / 60000));
-  updateData(KEYS.workSessions, sessionId, {
-    status: 'Selesai',
-    endAt: end,
-    endLat: last?.lat ?? s.startLat,
-    endLng: last?.lng ?? s.startLng,
-    durationMin,
-    lastAt: end,
-  });
-  notify({
-    title: 'Aktivitas salesman selesai',
-    message: `${actor.name} menyelesaikan aktivitas. Durasi ${durationMin} menit.`,
-    type: 'success',
-    roles: ['supervisor', 'admin'],
-    link: '/gps',
-  });
-  writeAudit({ module: 'Aktivitas', action: 'STOP', description: `${actor.name} menyelesaikan aktivitas kerja (${durationMin} menit)`, entityId: sessionId });
+  stoppingSessions.add(sessionId);
+  try {
+    const pending = trackingInFlight.get(sessionId);
+    if (pending) await pending.catch(() => {});
+    const end = nowIso();
+    const last = lastPoint(sessionId);
+    const durationMin = Math.max(1, Math.round((new Date(end).getTime() - new Date(s.startAt).getTime()) / 60000));
+    const updated: WorkSession = {
+      ...s, status: 'Selesai', endAt: end,
+      endLat: last?.lat ?? s.startLat, endLng: last?.lng ?? s.startLng,
+      durationMin, lastAt: end,
+    };
+    await axios.post(`/api/data/${KEYS.workSessions}`, { id: sessionId, payload: updated });
+    cacheData(KEYS.workSessions, getData<WorkSession>(KEYS.workSessions).map((row) => row.id === sessionId ? updated : row));
+    notify({
+      title: 'Aktivitas salesman selesai',
+      message: `${actor.name} menyelesaikan aktivitas. Durasi ${durationMin} menit.`,
+      type: 'success', roles: ['supervisor', 'admin'], link: '/gps',
+    });
+    writeAudit({ module: 'Aktivitas', action: 'STOP', description: `${actor.name} menyelesaikan aktivitas kerja (${durationMin} menit)`, entityId: sessionId });
+  } finally {
+    stoppingSessions.delete(sessionId);
+  }
 }
 
 // ---------- KUNJUNGAN OUTLET ----------
