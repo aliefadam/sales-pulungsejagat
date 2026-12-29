@@ -4,7 +4,9 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../hooks/useData';
 import { KEYS } from '../lib/storage';
 import { Avatar, Badge, Button, Card, CardHeader, Icon, PageHeader, ProgressBar, StatCard, StatusBadge, cx, SectionLabel } from '../components/ui';
-import { HorizontalBars, LeafletMap, BarChart, type MapMarker } from '../components/charts';
+import { HorizontalBars, LeafletMap, BarChart, salesmanMapColor, type MapMarker } from '../components/charts';
+import { SalesMapLegend } from '../components/SalesMapLegend';
+import { outletMapMarkers } from '../lib/salesMap';
 import { angka, fmtDate, fmtDateLong, fmtDateTime, pct, rupiah, rupiahShort, todayStr, addDays, relative, WEEKDAYS, ROLE_LABEL, parseDate } from '../lib/utils';
 import { getSettings } from '../services/core';
 import { getActiveSession, salesSlopOn, slopOfSales, targetFor } from '../services/field';
@@ -285,15 +287,15 @@ function SupervisorDashboard({ name }: { name: string }) {
     .sort((a, b) => b.p - a.p);
 
   const markers: MapMarker[] = useMemo(() => {
-    const out: MapMarker[] = [];
+    const out: MapMarker[] = outletMapMarkers(d.outlets, d.salesmen);
     d.salesmen.forEach((s) => {
       const sess = d.sessions.find((x) => x.salesmanId === s.id && x.date === today && x.status === 'Aktif');
       const pts = d.gps.filter((g) => g.salesmanId === s.id && g.sessionId === sess?.id);
       const last = pts[pts.length - 1];
-      if (sess && last) out.push({ id: s.id, lat: last.lat, lng: last.lng, label: s.name, sub: `Update ${fmtDateTime(last.ts)} - ${last.source}`, color: 'emerald' });
+      if (sess && last) out.push({ id: s.id, salesmanId: s.id, lat: last.lat, lng: last.lng, label: s.name, sub: `Update ${fmtDateTime(last.ts)} - ${last.source}`, color: salesmanMapColor(s.id, d.salesmen) });
     });
     return out;
-  }, [d.gps, d.sessions, d.salesmen, today]);
+  }, [d.gps, d.sessions, d.salesmen, d.outlets, today]);
 
   return (
     <>
@@ -309,9 +311,10 @@ function SupervisorDashboard({ name }: { name: string }) {
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <Card className="xl:col-span-2" padding={false}>
           <div className="p-5 pb-3">
-            <CardHeader icon="location-pin" title="Posisi GPS salesman" subtitle="Hanya salesman dengan aktivitas berjalan. Lokasi bertanda SIMULASI bukan posisi GPS aktual." actions={<Button size="sm" variant="secondary" onClick={() => navigate('/gps')}>Buka monitoring</Button>} />
+            <CardHeader icon="location-pin" title="Posisi GPS salesman" subtitle="Sales aktif ditandai lingkaran; outlet ditandai segitiga dengan warna sales penanggung jawab." actions={<Button size="sm" variant="secondary" onClick={() => navigate('/gps')}>Buka monitoring</Button>} />
           </div>
-          <LeafletMap markers={markers} height={300} zoom={11} center={[-6.5, 107.2]} />
+          <LeafletMap markers={markers} height={300} zoom={11} fitMaxZoom={13} center={[-6.5, 107.2]} />
+          <SalesMapLegend salesmen={d.salesmen} />
         </Card>
         <Card>
           <CardHeader icon="trophy" title="Ranking penjualan hari ini" subtitle="Berdasarkan % pencapaian target (slop)" />

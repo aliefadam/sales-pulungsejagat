@@ -34,15 +34,30 @@ class StockIssueTest extends TestCase
         $this->assertSame(2, AppRecord::where('collection', 'app_stock_movements')->count());
     }
 
-    public function test_insufficient_stock_does_not_create_partial_issue(): void
+    public function test_finance_can_issue_more_than_recorded_warehouse_stock(): void
     {
         $this->actingAs($this->prepareRecords())
             ->postJson('/api/stock-issues', ['salesmanId' => 'SLS-1', 'items' => [['productId' => 'PRD-1', 'requestedPack' => 20]]])
-            ->assertUnprocessable();
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.issuedPack', 20);
 
-        $this->assertSame(12, AppRecord::where('collection', 'app_warehouse_stock')->first()->payload['qtyPack']);
-        $this->assertSame(0, AppRecord::where('collection', 'app_stock_requests')->count());
-        $this->assertSame(0, AppRecord::where('collection', 'app_stock_movements')->count());
+        $this->assertSame(-8, AppRecord::where('collection', 'app_warehouse_stock')->first()->payload['qtyPack']);
+        $this->assertSame(20, AppRecord::where('collection', 'app_salesman_stock')->first()->payload['qtyPack']);
+        $this->assertSame(1, AppRecord::where('collection', 'app_stock_requests')->count());
+        $this->assertSame(2, AppRecord::where('collection', 'app_stock_movements')->count());
+    }
+
+    public function test_finance_can_issue_product_without_a_warehouse_balance_record(): void
+    {
+        $actor = $this->prepareRecords();
+        AppRecord::where('collection', 'app_warehouse_stock')->forceDelete();
+
+        $this->actingAs($actor)
+            ->postJson('/api/stock-issues', ['salesmanId' => 'SLS-1', 'items' => [['productId' => 'PRD-1', 'requestedPack' => 5]]])
+            ->assertCreated();
+
+        $this->assertSame(-5, AppRecord::where('collection', 'app_warehouse_stock')->first()->payload['qtyPack']);
+        $this->assertSame(5, AppRecord::where('collection', 'app_salesman_stock')->first()->payload['qtyPack']);
     }
 
     public function test_stock_issue_numbers_are_sequential(): void

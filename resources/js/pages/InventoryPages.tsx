@@ -20,7 +20,6 @@ import {
   createStockReturn,
   getPendingReturnQty,
   getSalesmanAvailable,
-  getSalesmanQty,
   getWarehouseQty,
   prepareStockRequest,
   qtyLabel,
@@ -493,19 +492,12 @@ function RequestForm({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const heldLabel = (pid: string) => {
-    if (!salesmanId || !pid) return '';
-    const p = products.find((x) => x.id === pid);
-    const q = getSalesmanQty(salesmanId, pid);
-    return `Stok dibawa: ${qtyLabel(q, p)}`;
-  };
-
   return (
     <Modal
       open
       onClose={onClose}
       title="Catat Barang Bawaan Sales"
-      subtitle="Catat jumlah barang yang benar-benar diserahkan. Stok gudang akan langsung berpindah ke salesman."
+      subtitle="Catat jumlah barang yang benar-benar diserahkan kepada salesman."
       size="lg"
       footer={
         <>
@@ -520,13 +512,13 @@ function RequestForm({ onClose }: { onClose: () => void }) {
         </Field>
         {items.map((it, idx) => (
           <div key={idx} className="grid items-start gap-3 rounded-xl border border-slate-200 p-3.5 sm:grid-cols-[minmax(0,1fr)_200px_auto]">
-            <Field label={`Produk ${idx + 1}`} hint={heldLabel(it.productId) || undefined}>
+            <Field label={`Produk ${idx + 1}`}>
               <Select
                 value={it.productId}
                 onChange={(v) => setItem(idx, { productId: v })}
                 searchable
                 placeholder="Pilih produk"
-                options={products.map((p) => ({ value: p.id, label: `${p.brand} ${p.variant}`, sub: `${p.sku} - ${qtyLabel(getWarehouseQty(p.id), p)} di gudang`, disabled: used.has(p.id) && it.productId !== p.id }))}
+                options={products.map((p) => ({ value: p.id, label: `${p.brand} ${p.variant}`, sub: p.sku, disabled: used.has(p.id) && it.productId !== p.id }))}
               />
             </Field>
             <Field label="Jumlah (pack)">
@@ -582,7 +574,7 @@ function RequestDetail({ request, onClose, salesmanView = false }: { request: St
                 <th className="px-4 py-2.5">Produk</th>
                 {!directIssue && <th className="px-4 py-2.5 text-right">Tercatat</th>}
                 <th className="px-4 py-2.5 text-right">Diserahkan</th>
-                {!salesmanView && <th className="px-4 py-2.5 text-right">Stok Gudang</th>}
+                {!salesmanView && !directIssue && <th className="px-4 py-2.5 text-right">Stok Gudang</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -593,7 +585,7 @@ function RequestDetail({ request, onClose, salesmanView = false }: { request: St
                     <td className="px-4 py-2.5 font-semibold text-slate-800">{p ? `${p.brand} ${p.variant}` : i.productId}</td>
                     {!directIssue && <td className="px-4 py-2.5 text-right">{qtyLabel(i.requestedPack, p)}</td>}
                     <td className="px-4 py-2.5 text-right font-bold">{i.issuedPack !== null ? qtyLabel(i.issuedPack, p) : '-'}</td>
-                    {!salesmanView && <td className="px-4 py-2.5 text-right text-xs text-slate-500">{p ? qtyLabel(getWarehouseQty(p.id), p) : '-'}</td>}
+                    {!salesmanView && !directIssue && <td className="px-4 py-2.5 text-right text-xs text-slate-500">{p ? qtyLabel(getWarehouseQty(p.id), p) : '-'}</td>}
                   </tr>
                 );
               })}
@@ -654,7 +646,7 @@ function WarehouseQueue() {
 
   return (
     <>
-      <PageHeader title="Barang Bawaan Sales" subtitle="Finance mencatat penyerahan langsung. Stok gudang berkurang dan stok salesman bertambah saat transaksi disimpan." />
+      <PageHeader title="Barang Bawaan Sales" subtitle="Finance mencatat penyerahan langsung. Stok salesman bertambah saat transaksi disimpan." />
       <div className="mb-5 grid grid-cols-3 gap-3">
         <StatCard label="Diserahkan" value={requests.filter((r) => r.status === 'Issued').length} icon="box-check" tone="success" hint="Serah terima selesai" />
         <StatCard label="Hari Ini" value={requests.filter((r) => r.status === 'Issued' && r.date === todayStr()).length} icon="calendar" tone="primary" hint="Transaksi hari ini" />

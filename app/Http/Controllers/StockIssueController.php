@@ -35,15 +35,12 @@ class StockIssueController extends Controller
 
             $prepared = [];
             foreach ($items as $item) {
-                $product = AppRecord::query()->where('collection', 'app_products')->where('record_id', $item['productId'])->first()?->payload;
+                $product = AppRecord::query()->where('collection', 'app_products')->where('record_id', $item['productId'])->lockForUpdate()->first()?->payload;
                 if (! $product || ! ($product['active'] ?? false)) {
                     throw ValidationException::withMessages(['items' => 'Produk tidak aktif atau tidak ditemukan.']);
                 }
-                $warehouse = AppRecord::query()->where('collection', 'app_warehouse_stock')->where('record_id', 'WS-'.$item['productId'])->lockForUpdate()->first();
+                $warehouse = AppRecord::withTrashed()->where('collection', 'app_warehouse_stock')->where('record_id', 'WS-'.$item['productId'])->lockForUpdate()->first();
                 $available = (int) ($warehouse?->payload['qtyPack'] ?? 0);
-                if ($available < $item['requestedPack']) {
-                    throw ValidationException::withMessages(['items' => "Stok {$product['brand']} {$product['variant']} hanya {$available} pack."]);
-                }
                 $prepared[] = [$item, $warehouse, $available];
             }
 
@@ -66,10 +63,17 @@ class StockIssueController extends Controller
             foreach ($prepared as [$item, $warehouse, $available]) {
                 $productId = $item['productId'];
                 $quantity = $item['requestedPack'];
-                $warehousePayload = $warehouse->payload;
+                $warehouseId = 'WS-'.$productId;
+                $warehousePayload = $warehouse?->payload ?? ['id' => $warehouseId, 'createdAt' => $now, 'productId' => $productId];
                 $warehousePayload['qtyPack'] = $available - $quantity;
                 $warehousePayload['updatedAt'] = $now;
-                $warehouse->update(['payload' => $warehousePayload]);
+                if ($warehouse) {
+                    $warehouse->payload = $warehousePayload;
+                    $warehouse->deleted_at = null;
+                    $warehouse->save();
+                } else {
+                    AppRecord::create(['collection' => 'app_warehouse_stock', 'record_id' => $warehouseId, 'payload' => $warehousePayload]);
+                }
 
                 $salesmanStockId = 'SS-'.$input['salesmanId'].'-'.$productId;
                 $salesmanStock = AppRecord::query()->where('collection', 'app_salesman_stock')->where('record_id', $salesmanStockId)->lockForUpdate()->first();

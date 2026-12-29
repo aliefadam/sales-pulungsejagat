@@ -18,7 +18,7 @@ class LocationSearchController extends Controller
             return response()->json(['message' => 'Ketik minimal 3 karakter untuk mencari lokasi.'], 422);
         }
 
-        $key = 'outlet-location-search:'.sha1(mb_strtolower($query));
+        $key = 'outlet-location-photon:'.sha1(mb_strtolower($query));
         if (($cached = Cache::get($key)) !== null) {
             return response()->json(['data' => $cached]);
         }
@@ -33,9 +33,8 @@ class LocationSearchController extends Controller
                 return response()->json(['data' => $cached]);
             }
             $last = (float) Cache::get('outlet-location-search-last', 0);
-            if (microtime(true) - $last < 1) {
-                return response()->json(['message' => 'Tunggu sebentar sebelum mencari lokasi lagi.'], 429, ['Retry-After' => '1']);
-            }
+            $wait = 1 - (microtime(true) - $last);
+            if ($wait > 0) usleep((int) ($wait * 1000000));
             Cache::put('outlet-location-search-last', microtime(true), now()->addMinutes(2));
 
             $response = Http::withHeaders([
@@ -44,7 +43,7 @@ class LocationSearchController extends Controller
             ])->timeout(10)->get(rtrim(config('services.geocoding.url'), '/').'/api', [
                 'q' => $query,
                 'countrycode' => 'ID',
-                'lang' => 'id',
+                'lang' => 'default',
                 'limit' => 5,
             ]);
             if (! $response->successful() || ! is_array($response->json('features'))) {

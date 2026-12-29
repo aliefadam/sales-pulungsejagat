@@ -12,7 +12,7 @@ class LocationSearchTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_outlet_location_search_is_cached_and_rate_limited(): void
+    public function test_outlet_location_search_is_cached_and_waits_between_queries(): void
     {
         Cache::flush();
         Http::fake(['photon.komoot.io/api*' => Http::response(['features' => [[
@@ -26,9 +26,9 @@ class LocationSearchTest extends TestCase
             ->assertJsonPath('data.0.lat', -6.8048);
         $this->getJson('/api/locations/search?q=Jalan%20Sunan%20Kudus')->assertOk();
         Http::assertSentCount(1);
-        Http::assertSent(fn ($request) => $request['countrycode'] === 'ID' && $request['limit'] === 5);
-        $this->getJson('/api/locations/search?q=Jalan%20Muria')->assertStatus(429);
-        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request['countrycode'] === 'ID' && $request['lang'] === 'default' && $request['limit'] === 5);
+        $this->getJson('/api/locations/search?q=Jalan%20Muria')->assertOk();
+        Http::assertSentCount(2);
     }
 
     public function test_search_rejects_invalid_query_and_unrelated_role(): void

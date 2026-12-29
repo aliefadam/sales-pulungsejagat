@@ -6,7 +6,9 @@ import { KEYS } from '../lib/storage';
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Icon, KV, Modal, PageHeader, ProgressBar, StatCard, StatusBadge, Tabs, cx, useConfirm, useToast } from '../components/ui';
 import { DataTable, type Column } from '../components/DataTable';
 import { DatePicker, Field, Segmented, Select, TextArea, TextInput } from '../components/forms';
-import { BarChart, HorizontalBars, LeafletMap, type MapMarker } from '../components/charts';
+import { BarChart, HorizontalBars, LeafletMap, MAP_COLORS, salesmanMapColor, type MapMarker } from '../components/charts';
+import { SalesMapLegend } from '../components/SalesMapLegend';
+import { outletMapMarkers } from '../lib/salesMap';
 import { VisitPhotoField } from '../components/VisitPhotoField';
 import { VisitPhotoThumbnails } from '../components/VisitPhotoThumbnails';
 import { BrowserLocationControl, needsBrowserLocationControl } from '../components/BrowserLocationControl';
@@ -460,6 +462,7 @@ export function GpsPage() {
   const outlets = useData<Outlet>(KEYS.outlets);
   const today = todayStr();
   const [selected, setSelected] = useState<string | null>(null);
+  const [focusVersion, setFocusVersion] = useState(0);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 15000);
@@ -480,10 +483,15 @@ export function GpsPage() {
   const sel = info.find((i) => i.s.id === (selected ?? info.find((x) => x.active)?.s.id ?? info[0]?.s.id)) ?? info[0];
   const markers: MapMarker[] = useMemo(
     () =>
-      info
-        .filter((i) => i.last)
-        .map((i) => ({ id: i.s.id, lat: i.last!.lat, lng: i.last!.lng, label: i.s.name, sub: `${i.active ? 'Aktif' : 'Selesai'} - ${i.last!.source} - ${fmtTime(i.last!.ts)}`, color: i.active ? 'emerald' : 'slate' })),
-    [info],
+      [
+        ...outletMapMarkers(outlets, salesmen),
+        ...info.filter((i) => i.last).map((i) => ({
+          id: i.s.id, salesmanId: i.s.id, lat: i.last!.lat, lng: i.last!.lng,
+          label: i.s.name, sub: `${i.active ? 'Aktif' : 'Selesai'} - ${i.last!.source} - ${fmtTime(i.last!.ts)}`,
+          color: salesmanMapColor(i.s.id, salesmen),
+        })),
+      ],
+    [info, outlets, salesmen],
   );
   const pulse = useMemo(() => info.filter((i) => i.active && i.last).map((i) => i.s.id), [info]);
   const trail = sel?.pts.map((p) => [p.lat, p.lng] as [number, number]) ?? [];
@@ -503,12 +511,12 @@ export function GpsPage() {
           {info.map((i) => (
             <button
               key={i.s.id}
-              onClick={() => setSelected(i.s.id)}
+              onClick={() => { setSelected(i.s.id); setFocusVersion((version) => version + 1); }}
               className={cx('flex w-full items-center gap-3 rounded-2xl border bg-white p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md', sel?.s.id === i.s.id ? 'border-navy-400 ring-4 ring-navy-50' : 'border-slate-200')}
             >
               <div className="relative">
                 <Avatar name={i.s.name} size="md" />
-                <span className={cx('absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-white', i.active ? 'bg-emerald-500' : 'bg-slate-300')} />
+                <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-white" style={{ backgroundColor: MAP_COLORS[salesmanMapColor(i.s.id, salesmen)] }} />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
@@ -528,9 +536,10 @@ export function GpsPage() {
         <div className="space-y-5">
           <Card padding={false} className="overflow-hidden">
             <div className="flex items-center justify-between p-5 pb-3">
-              <CardHeader icon="location-pin" title="Peta monitoring" subtitle="Marker hijau = aktivitas berjalan, abu-abu = selesai" />
+              <CardHeader icon="location-pin" title="Peta monitoring" subtitle="Lingkaran = sales, segitiga = outlet. Warna menunjukkan sales penanggung jawab." />
             </div>
-            <LeafletMap markers={markers} trails={trail.length > 1 ? [{ id: 'trail', points: trail, color: '#1e3a8a' }] : []} height={340} zoom={11} center={[-6.5, 107.2]} pulseIds={pulse} onMarkerClick={(id) => setSelected(id)} />
+            <LeafletMap markers={markers} trails={trail.length > 1 ? [{ id: 'trail', points: trail, color: '#1e3a8a' }] : []} height={340} zoom={11} fitMaxZoom={13} center={[-6.5, 107.2]} pulseIds={pulse} focusSalesmanId={selected} focusVersion={focusVersion} onMarkerClick={(id) => { const marker = markers.find((point) => point.id === id); if (marker?.salesmanId) { setSelected(marker.salesmanId); setFocusVersion((version) => version + 1); } }} />
+            <SalesMapLegend salesmen={salesmen} />
           </Card>
 
           {sel && (

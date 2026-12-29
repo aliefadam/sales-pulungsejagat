@@ -4,6 +4,6 @@ import "./index.css";
 import App from "./App.tsx";
 import { hydrate } from './lib/storage';
 
-hydrate().finally(() => createRoot(document.getElementById("root")!).render(
+hydrate().catch(() => {}).finally(() => createRoot(document.getElementById("root")!).render(
   <StrictMode><App /></StrictMode>
 ));

@@ -15,8 +15,8 @@ use App\Http\Controllers\LocationSearchController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('web')->name('api.auth.login');
-Route::get('/data', [RecordController::class, 'index'])->name('api.records.index');
 Route::middleware(['web', 'auth'])->group(function () {
+    Route::get('/data', [RecordController::class, 'index'])->name('api.records.index');
     Route::post('/accounts', [AccountController::class, 'save'])->name('api.accounts.save');
     Route::patch('/accounts/{id}/status', [AccountController::class, 'status'])->where('id', '[A-Za-z0-9._-]+')->name('api.accounts.status');
     Route::get('/auth/user', [AuthController::class, 'user'])->name('api.auth.user');

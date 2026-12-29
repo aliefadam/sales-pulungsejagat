@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData, errorText } from '../hooks/useData';
 import { KEYS } from '../lib/storage';
-import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Icon, KV, Modal, PageHeader, StatusBadge, Tabs, cx, useConfirm, useToast } from '../components/ui';
+import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Icon, KV, Modal, PageHeader, Popover, StatusBadge, Tabs, cx, useConfirm, useToast } from '../components/ui';
 import { DataTable, type Column } from '../components/DataTable';
 import { Field, Select, TextArea, TextInput } from '../components/forms';
 import { LeafletMap } from '../components/charts';
@@ -44,6 +44,12 @@ export function OutletListPage() {
         .sort((a, b) => a.code.localeCompare(b.code)),
     [base, sm, terr, status],
   );
+  const outletMarkers = useMemo(() => base.flatMap((outlet) => {
+    const lat = Number(outlet.lat);
+    const lng = Number(outlet.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return [];
+    return [{ id: outlet.id, lat, lng, label: outlet.name, sub: outlet.address, color: outlet.status === 'Aktif' ? 'navy' as const : 'slate' as const }];
+  }), [base]);
   const sName = (id: string) => salesmen.find((s) => s.id === id)?.name ?? '-';
   const tName = (id: string) => territories.find((t) => t.id === id)?.name ?? '-';
 
@@ -93,6 +99,18 @@ export function OutletListPage() {
         title={isSalesman ? 'Outlet Saya' : 'Master Outlet'}
         subtitle={isSalesman ? 'Outlet yang menjadi tanggung jawab Anda. Outlet baru langsung aktif tanpa approval.' : 'Seluruh outlet, penanggung jawab salesman, dan status outlet.'}
       />
+      <Card padding={false} className="mb-5">
+        <div className="p-4 pb-0 sm:p-5 sm:pb-0">
+          <CardHeader
+            icon="location-pin"
+            title="Peta Outlet"
+            subtitle={outletMarkers.length ? `${outletMarkers.length} titik outlet terdaftar. Klik pin untuk melihat nama dan alamat.` : 'Belum ada outlet dengan titik lokasi.'}
+          />
+        </div>
+        <div className="px-4 pb-4 sm:px-5 sm:pb-5">
+          <LeafletMap markers={outletMarkers} center={[-6.8, 110.85]} zoom={10} fitMaxZoom={16} height={320} />
+        </div>
+      </Card>
       <DataTable
         rows={rows}
         columns={columns}
@@ -182,44 +200,22 @@ export function OutletFormPage() {
   const [searchResults, setSearchResults] = useState<LocationSearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchAnchor, setSearchAnchor] = useState<HTMLInputElement | null>(null);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const searchController = useRef<AbortController | null>(null);
+  const searchTimer = useRef<number | null>(null);
   const lastSearchAt = useRef(0);
   const [locationAttempt, setLocationAttempt] = useState(0);
   const locationController = useRef<AbortController | null>(null);
   const useBrowserLocation = needsBrowserLocationControl();
   const [dupes, setDupes] = useState<{ outlet: Outlet; reasons: string[] }[] | null>(null);
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
-  useEffect(() => () => locationController.current?.abort(), []);
-  useEffect(() => {
-    const query = searchQuery.trim();
-    if (query.length < 3) {
-      setSearching(false);
-      setSearchResults(null);
-      setSearchError(null);
-      return;
-    }
-
-    const controller = new AbortController();
-    setSearching(true);
-    setSearchResults(null);
-    setSearchError(null);
-    const delay = Math.max(650, 1100 - (Date.now() - lastSearchAt.current));
-    const timer = window.setTimeout(async () => {
-      lastSearchAt.current = Date.now();
-      try {
-        const results = await searchLocations(query, controller.signal);
-        if (!controller.signal.aborted) setSearchResults(results);
-      } catch (error) {
-        if (!controller.signal.aborted) setSearchError(errorText(error));
-      } finally {
-        if (!controller.signal.aborted) setSearching(false);
-      }
-    }, delay);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchQuery]);
+  useEffect(() => () => {
+    locationController.current?.abort();
+    searchController.current?.abort();
+    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+  }, []);
 
   const liveDupes = useMemo(() => {
     const lat = Number(f.lat);
@@ -247,10 +243,54 @@ export function OutletFormPage() {
     toast.success('Lokasi perangkat diambil', 'Pastikan posisi pada peta sesuai dengan lokasi toko.');
   };
 
-  const chooseSearchResult = (result: LocationSearchResult) => {
-    if (!setPinLocation(result.lat, result.lng)) return;
+  const scheduleLocationSearch = (value: string) => {
+    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+    searchController.current?.abort();
+    searchController.current = null;
     setSearchResults(null);
     setSearchError(null);
+    setActiveSuggestion(-1);
+    const query = value.trim();
+    if (query.length < 3) {
+      setSearching(false);
+      setSuggestionsOpen(false);
+      return;
+    }
+    setSearching(true);
+    setSuggestionsOpen(true);
+    const delay = Math.max(650, 1100 - (Date.now() - lastSearchAt.current));
+    searchTimer.current = window.setTimeout(async () => {
+      searchTimer.current = null;
+      const controller = new AbortController();
+      searchController.current = controller;
+      lastSearchAt.current = Date.now();
+      try {
+        const results = await searchLocations(query, controller.signal);
+        if (!controller.signal.aborted) setSearchResults(results);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setSearchError(errorText(error));
+          setSuggestionsOpen(false);
+        }
+      } finally {
+        if (searchController.current === controller) {
+          searchController.current = null;
+          setSearching(false);
+        }
+      }
+    }, delay);
+  };
+
+  const chooseSearchResult = (result: LocationSearchResult) => {
+    if (!setPinLocation(result.lat, result.lng)) return;
+    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+    searchController.current?.abort();
+    searchController.current = null;
+    setSearching(false);
+    setSearchQuery(result.label);
+    setSearchResults(null);
+    setSearchError(null);
+    setSuggestionsOpen(false);
   };
 
   const useDevice = async () => {
@@ -369,31 +409,66 @@ export function OutletFormPage() {
             </Field>
             <section className="space-y-4 border-t border-slate-100 pt-5 sm:col-span-2" aria-label="Titik lokasi outlet">
               <CardHeader icon="location-pin" title="Titik lokasi outlet" subtitle="Cari lokasi, klik peta, atau geser pin untuk menentukan titik." />
-              <Field label="Cari alamat atau nama tempat">
+              <Field label="Cari alamat atau nama tempat" hint="Saran tempat muncul saat Anda mengetik minimal 3 karakter.">
                 <TextInput
+                  ref={setSearchAnchor}
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    scheduleLocationSearch(event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') setSuggestionsOpen(false);
+                    if (event.key === 'ArrowDown' && suggestionsOpen && searchResults?.length) {
+                      event.preventDefault();
+                      setActiveSuggestion((index) => Math.min(index + 1, searchResults.length - 1));
+                    }
+                    if (event.key === 'ArrowUp' && suggestionsOpen && searchResults?.length) {
+                      event.preventDefault();
+                      setActiveSuggestion((index) => Math.max(index - 1, 0));
+                    }
+                    if (event.key === 'Enter' && suggestionsOpen && searchResults?.length) {
+                      event.preventDefault();
+                      chooseSearchResult(searchResults[activeSuggestion >= 0 ? activeSuggestion : 0]);
+                    }
+                  }}
+                  onKeyUp={(event) => {
+                    if (event.nativeEvent.isComposing || ['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
+                    scheduleLocationSearch(event.currentTarget.value);
+                  }}
+                  onFocus={() => { if (searchResults) setSuggestionsOpen(true); }}
                   placeholder="Contoh: Jalan Sunan Kudus"
                   leftIcon="search"
                   autoComplete="off"
                   role="combobox"
                   aria-autocomplete="list"
-                  aria-expanded={!!searchResults?.length}
+                  aria-expanded={suggestionsOpen && (searching || searchResults !== null)}
                   aria-controls="outlet-location-results"
+                  aria-activedescendant={suggestionsOpen && activeSuggestion >= 0 ? `outlet-location-option-${activeSuggestion}` : undefined}
                 />
               </Field>
-              {searching && <p className="text-xs text-slate-500" role="status">Mencari lokasi...</p>}
-              {searchError && <p className="text-xs font-medium text-rose-600" role="alert">{searchError}</p>}
-              {searchResults && (
-                <div id="outlet-location-results" role="listbox" className="max-h-52 space-y-1 overflow-y-auto" aria-label="Hasil pencarian lokasi">
-                  {searchResults.length === 0 ? <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Lokasi tidak ditemukan. Coba kata kunci lain atau pilih titik pada peta.</p> : searchResults.map((result) => (
-                    <button key={result.id} type="button" role="option" aria-selected={false} onClick={() => chooseSearchResult(result)} className="flex w-full items-start gap-2 rounded-xl border border-slate-200 p-3 text-left text-sm leading-relaxed text-slate-700 transition hover:border-navy-300 hover:bg-navy-50">
+              <Popover anchor={searchAnchor} open={suggestionsOpen && (searching || searchResults !== null)} onClose={() => setSuggestionsOpen(false)}>
+                <div id="outlet-location-results" role="listbox" className="thin-scroll max-h-64 overflow-y-auto p-1.5" aria-label="Saran lokasi">
+                  {searching && <p className="flex items-center gap-3 px-3 py-3 text-sm text-slate-500" role="status"><span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent text-navy-600" />Mencari lokasi...</p>}
+                  {!searching && searchResults?.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">Lokasi tidak ditemukan. Coba kata kunci lain atau pilih titik pada peta.</p>}
+                  {!searching && searchResults?.map((result, index) => (
+                    <button
+                      key={result.id}
+                      id={`outlet-location-option-${index}`}
+                      type="button"
+                      role="option"
+                      aria-selected={index === activeSuggestion}
+                      onMouseEnter={() => setActiveSuggestion(index)}
+                      onClick={() => chooseSearchResult(result)}
+                      className={cx('flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left text-sm leading-relaxed transition', index === activeSuggestion ? 'bg-navy-50 text-navy-900' : 'text-slate-700 hover:bg-slate-100')}
+                    >
                       <Icon name="location-pin" className="mt-0.5 shrink-0 text-navy-700" />
-                      <span>{result.label}</span>
+                      <span className="line-clamp-2">{result.label}</span>
                     </button>
                   ))}
                 </div>
-              )}
+              </Popover>
+              {searchError && <p className="text-xs font-medium text-rose-600" role="alert">{searchError}</p>}
               <LeafletMap
                 markers={f.lat && f.lng ? [{ id: 'p', lat: Number(f.lat), lng: Number(f.lng), label: f.name || 'Outlet', sub: 'Geser pin untuk memperbaiki posisi', color: 'navy', draggable: true }] : []}
                 center={f.lat && f.lng ? [Number(f.lat), Number(f.lng)] : [-6.2, 106.8]}
@@ -511,7 +586,7 @@ export function OutletDetailPage() {
   const salesmen = useData<Salesman>(KEYS.salesmen);
   const territories = useData<Territory>(KEYS.territories);
   const [tab, setTab] = useState<'overview' | 'sales' | 'payments' | 'receivables' | 'visits'>('overview');
-  const o = outlets.find((x) => x.id === id);
+  const o = outlets.find((x) => x.id === id && (user?.role !== 'salesman' || x.salesmanId === salesmanId));
 
   if (!o) return <EmptyState icon="shop" title="Outlet tidak ditemukan" description="Data outlet mungkin sudah dihapus atau tautan tidak valid." action={<Button variant="secondary" onClick={() => navigate('/outlet')}>Ke daftar outlet</Button>} />;
 

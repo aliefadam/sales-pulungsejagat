@@ -1,7 +1,6 @@
 import axios from 'axios';
 import { errorText } from '../hooks/useData';
-import { KEYS, getData, saveData, insertData, updateData, generateId, getSessionRaw, setSessionRaw } from '../lib/storage';
-import { verifyPassword } from '../lib/utils';
+import { KEYS, getData, saveData, insertData, updateData, generateId, getSessionRaw, setSessionRaw, hydrate } from '../lib/storage';
 import type { AppNotification, Role, Salesman, Settings, User } from '../types';
 
 export class BizError extends Error {}
@@ -164,16 +163,16 @@ export function getSalesman(id: string): Salesman | undefined {
 }
 
 export async function login(username: string, password: string): Promise<{ ok: true; user: User } | { ok: false; error: string }> {
-  const u = getData<User>(KEYS.users).find(
-    (x) => x.username.toLowerCase() === username.trim().toLowerCase() && !x.deletedAt,
-  );
-  if (!u) return { ok: false, error: 'Username tidak ditemukan.' };
-  if (!u.active) return { ok: false, error: 'Akun dinonaktifkan. Hubungi Admin.' };
-  if (!verifyPassword(password, u.passwordHash)) return { ok: false, error: 'Password yang Anda masukkan salah.' };
   try {
-    await axios.post('/api/auth/login', { username, password });
+    await axios.post('/api/auth/login', { username: username.trim(), password });
+    await hydrate();
   } catch (error) {
     return { ok: false, error: errorText(error) };
+  }
+  const u = getData<User>(KEYS.users).find((x) => x.username.toLowerCase() === username.trim().toLowerCase() && !x.deletedAt);
+  if (!u) {
+    await axios.post('/api/auth/logout').catch(() => {});
+    return { ok: false, error: 'Data akun tidak ditemukan. Hubungi Admin.' };
   }
   setSessionRaw({ userId: u.id, at: nowIso() });
   writeAudit({ module: 'Autentikasi', action: 'LOGIN', description: `${u.name} masuk ke aplikasi`, entityId: u.id });

@@ -70,11 +70,24 @@ export interface MapMarker {
   lng: number;
   label: string;
   sub?: string;
-  color?: 'emerald' | 'amber' | 'slate' | 'rose' | 'navy';
+  color?: MapColor;
+  shape?: 'circle' | 'triangle';
+  salesmanId?: string;
   draggable?: boolean;
 }
 
-const COLORS: Record<string, string> = { emerald: '#10b981', amber: '#f59e0b', slate: '#94a3b8', rose: '#f43f5e', navy: '#1e3a8a' };
+export type MapColor = 'emerald' | 'blue' | 'violet' | 'amber' | 'rose' | 'cyan' | 'slate' | 'navy';
+export const MAP_COLORS: Record<MapColor, string> = {
+  emerald: '#059669', blue: '#2563eb', violet: '#7c3aed', amber: '#d97706',
+  rose: '#e11d48', cyan: '#0891b2', slate: '#94a3b8', navy: '#1e3a8a',
+};
+const SALESMAN_COLORS: MapColor[] = ['emerald', 'blue', 'violet', 'amber', 'rose', 'cyan'];
+
+export function salesmanMapColor(id: string, salesmen: { id: string }[]): MapColor {
+  const sortedIds = salesmen.map((salesman) => salesman.id).sort();
+  const index = sortedIds.indexOf(id);
+  return index < 0 ? 'navy' : SALESMAN_COLORS[index % SALESMAN_COLORS.length];
+}
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
@@ -88,7 +101,10 @@ export function LeafletMap({
   onMapClick,
   onMarkerDragEnd,
   followCenter = false,
+  fitMaxZoom = 13,
   pulseIds = [],
+  focusSalesmanId = null,
+  focusVersion = 0,
 }: {
   markers: MapMarker[];
   trails?: { id: string; points: [number, number][]; color?: string }[];
@@ -99,12 +115,16 @@ export function LeafletMap({
   onMapClick?: (lat: number, lng: number) => void;
   onMarkerDragEnd?: (id: string, lat: number, lng: number) => void;
   followCenter?: boolean;
+  fitMaxZoom?: number;
   pulseIds?: string[];
+  focusSalesmanId?: string | null;
+  focusVersion?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const fittedRef = useRef(false);
+  const focusedRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!ref.current || mapRef.current) return;
@@ -121,6 +141,7 @@ export function LeafletMap({
       mapRef.current = null;
       layerRef.current = null;
       fittedRef.current = false;
+      focusedRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -134,12 +155,15 @@ export function LeafletMap({
       if (t.points.length > 1) L.polyline(t.points, { color: t.color ?? '#1e3a8a', weight: 3, opacity: 0.6, dashArray: '2 6' }).addTo(layer);
     });
     markers.forEach((m) => {
-      const c = COLORS[m.color ?? 'navy'];
+      const c = MAP_COLORS[m.color ?? 'navy'];
       const pulse = pulseIds.includes(m.id);
-      const html = `<div style="position:relative;width:18px;height:18px">${
-        pulse ? `<span style="position:absolute;inset:0;border-radius:9999px;background:${c};opacity:.5;animation:pingSlow 2s infinite"></span>` : ''
-      }<span style="position:absolute;inset:0;border-radius:9999px;border:3px solid #fff;background:${c};box-shadow:0 0 0 1px rgba(15,23,42,.15),0 2px 6px rgba(15,23,42,.3)"></span></div>`;
-      const icon = L.divIcon({ className: '', html, iconSize: [18, 18], iconAnchor: [9, 9] });
+      const triangle = m.shape === 'triangle';
+      const html = triangle
+        ? `<div style="position:relative;width:22px;height:24px;filter:drop-shadow(0 2px 3px rgba(15,23,42,.35))"><span style="position:absolute;inset:0;background:white;clip-path:polygon(50% 100%,0 0,100% 0)"></span><span style="position:absolute;inset:3px 3px 5px;background:${c};clip-path:polygon(50% 100%,0 0,100% 0)"></span></div>`
+        : `<div style="position:relative;width:18px;height:18px">${
+          pulse ? `<span style="position:absolute;inset:0;border-radius:9999px;background:${c};opacity:.5;animation:pingSlow 2s infinite"></span>` : ''
+        }<span style="position:absolute;inset:0;border-radius:9999px;border:3px solid #fff;background:${c};box-shadow:0 0 0 1px rgba(15,23,42,.15),0 2px 6px rgba(15,23,42,.3)"></span></div>`;
+      const icon = L.divIcon({ className: '', html, iconSize: triangle ? [22, 24] : [18, 18], iconAnchor: triangle ? [11, 24] : [9, 9] });
       const marker = L.marker([m.lat, m.lng], { icon, draggable: m.draggable ?? false })
         .bindPopup(`<div style="font-family:Plus Jakarta Sans,sans-serif"><b>${esc(m.label)}</b>${m.sub ? `<br/><span style="color:#64748b;font-size:12px">${esc(m.sub)}</span>` : ''}</div>`)
         .on('click', () => onMarkerClick?.(m.id))
@@ -151,10 +175,30 @@ export function LeafletMap({
     });
     if (!fittedRef.current && markers.length > 0) {
       const b = L.latLngBounds(markers.map((m) => [m.lat, m.lng] as [number, number]));
-      map.fitBounds(b.pad(0.3), { maxZoom: 13 });
+      map.fitBounds(b.pad(0.3), { maxZoom: fitMaxZoom, padding: [24, 24] });
       fittedRef.current = true;
     }
-  }, [markers, trails, pulseIds, onMarkerClick, onMarkerDragEnd]);
+  }, [markers, trails, pulseIds, onMarkerClick, onMarkerDragEnd, fitMaxZoom]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusSalesmanId) return;
+    const focusKey = `${focusSalesmanId}:${focusVersion}`;
+    if (focusedRef.current === focusKey) return;
+    const salesman = markers.find((marker) => marker.id === focusSalesmanId && marker.shape !== 'triangle');
+    if (salesman) {
+      focusedRef.current = focusKey;
+      map.flyTo([salesman.lat, salesman.lng], Math.max(map.getZoom(), 14), { duration: 0.6 });
+      return;
+    }
+    const outlets = markers.filter((marker) => marker.salesmanId === focusSalesmanId && marker.shape === 'triangle');
+    if (outlets.length) {
+      focusedRef.current = focusKey;
+      map.flyToBounds(L.latLngBounds(outlets.map((marker) => [marker.lat, marker.lng])), {
+        maxZoom: 14, padding: [32, 32], duration: 0.6,
+      });
+    }
+  }, [focusSalesmanId, focusVersion, markers]);
 
   useEffect(() => {
     const map = mapRef.current;
