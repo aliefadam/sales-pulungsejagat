@@ -3,8 +3,11 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { UiProvider, Icon, Button } from './components/ui';
 import { NetworkStatus } from './components/NetworkStatus';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { useData } from './hooks/useData';
+import { KEYS } from './lib/storage';
 import AppLayout from './layouts/AppLayout';
 import type { Perm } from './services/core';
+import type { WorkSession } from './types';
 import LoginPage from './pages/LoginPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import DashboardPage from './pages/DashboardPage';
@@ -41,6 +44,13 @@ function AccessDenied() {
 function G({ perms, children }: { perms: Perm[]; children: ReactNode }) {
   const { can } = useAuth();
   return can(...perms) ? <>{children}</> : <AccessDenied />;
+}
+
+function RequireWorkActivity({ children, feature }: { children: ReactNode; feature: 'visit' | 'sales' }) {
+  const { user, salesmanId } = useAuth();
+  const sessions = useData<WorkSession>(KEYS.workSessions);
+  if (user?.role !== 'salesman' || sessions.some((session) => session.salesmanId === salesmanId && session.status === 'Aktif')) return <>{children}</>;
+  return <Navigate to={feature === 'visit' ? '/kunjungan' : '/'} replace state={{ workRequired: feature }} />;
 }
 
 function NotFound() {
@@ -87,8 +97,8 @@ export default function App() {
               <Route path="inventory/pengembalian" element={<G perms={['pengembalian.verifikasi', 'pengembalian.ajukan']}><PengembalianPage /></G>} />
               <Route path="inventory/movement" element={<G perms={['movement.lihat']}><MovementPage /></G>} />
               <Route path="inventory/stok-saya" element={<G perms={['stok.saya']}><StokSayaPage /></G>} />
-              <Route path="penjualan" element={<G perms={['penjualan.lihat', 'penjualan.catat']}><PenjualanPage /></G>} />
-              <Route path="penjualan/baru" element={<G perms={['penjualan.catat']}><PenjualanBaruPage /></G>} />
+              <Route path="penjualan" element={<G perms={['penjualan.lihat', 'penjualan.catat']}><RequireWorkActivity feature="sales"><PenjualanPage /></RequireWorkActivity></G>} />
+              <Route path="penjualan/baru" element={<G perms={['penjualan.catat']}><RequireWorkActivity feature="sales"><PenjualanBaruPage /></RequireWorkActivity></G>} />
               <Route path="pembayaran" element={<G perms={['pembayaran.lihat']}><PembayaranPage /></G>} />
               <Route path="piutang" element={<G perms={['piutang.lihat', 'penagihan']}><PiutangPage /></G>} />
               <Route path="setoran" element={<G perms={['setoran.lihat', 'setoran.ajukan']}><SetoranPage /></G>} />
@@ -97,7 +107,7 @@ export default function App() {
               <Route path="finance-closing" element={<G perms={['closing.finance']}><FinanceClosingPage /></G>} />
               <Route path="aktivitas" element={<G perms={['aktivitas']}><AktivitasPage /></G>} />
               <Route path="kunjungan" element={<G perms={['kunjungan.catat', 'kunjungan.lihat']}><KunjunganPage /></G>} />
-              <Route path="kunjungan/baru" element={<G perms={['kunjungan.catat']}><KunjunganBaruPage /></G>} />
+              <Route path="kunjungan/baru" element={<G perms={['kunjungan.catat']}><RequireWorkActivity feature="visit"><KunjunganBaruPage /></RequireWorkActivity></G>} />
               <Route path="gps" element={<G perms={['gps.lihat']}><GpsPage /></G>} />
               <Route path="target" element={<G perms={['target.kelola', 'target.lihat']}><TargetPage /></G>} />
               <Route path="laporan" element={<G perms={['laporan']}><LaporanPage /></G>} />

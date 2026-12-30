@@ -255,6 +255,9 @@ export default function AppLayout() {
   const activeSession = salesmanId ? getActiveSession(salesmanId) : null;
   void sessions;
   const bottomNav = user?.role === 'salesman';
+  const workRequired = (location.state as { workRequired?: unknown } | null)?.workRequired;
+  const workNotice = user?.role === 'salesman' && (workRequired === 'visit' || workRequired === 'sales') ? workRequired : null;
+  const dismissWorkNotice = () => navigate(location.pathname, { replace: true, state: null });
 
   const onLogout = () => setLogoutOpen(true);
 
@@ -401,6 +404,29 @@ export default function AppLayout() {
             <Icon name="sign-out-alt" className="text-lg" />
           </span>
           <div className="text-sm leading-relaxed text-slate-600">Sesi Anda akan diakhiri. Data yang sudah tersimpan di perangkat ini tetap aman.</div>
+        </div>
+      </Modal>
+      <Modal
+        open={workNotice !== null}
+        onClose={dismissWorkNotice}
+        title="Mulai aktivitas kerja terlebih dahulu"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={dismissWorkNotice}>Kembali</Button>
+            <Button icon="route" onClick={() => navigate('/aktivitas', { replace: true, state: null })}>Buka Aktivitas Kerja</Button>
+          </>
+        }
+      >
+        <div className="flex gap-4">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-navy-50 text-navy-700">
+            <Icon name="route" className="text-lg" />
+          </span>
+          <p className="text-sm leading-relaxed text-slate-600">
+            {workNotice === 'visit'
+              ? 'Untuk mencatat kunjungan outlet, Anda harus memulai Aktivitas Kerja terlebih dahulu.'
+              : 'Untuk membuka menu Penjualan dan mencatat transaksi, Anda harus memulai Aktivitas Kerja terlebih dahulu.'}
+          </p>
         </div>
       </Modal>
     </div>

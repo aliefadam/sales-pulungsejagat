@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Button, Icon, Modal } from './ui';
+import { Button, Icon, Modal, cx } from './ui';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -84,10 +84,9 @@ export function InstallAppButton({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <Button variant="outline" size="sm" loading={prompting} onClick={onInstall} aria-label="Unduh aplikasi Pulung Sejagat" className="shrink-0">
-        {!prompting && <Icon name="download" className="text-[13px]" />}
-        <span className={compact ? 'md:hidden lg:inline xl:hidden' : 'sm:hidden'}>Unduh</span>
-        <span className={compact ? 'hidden xl:inline' : 'hidden sm:inline'}>Unduh Aplikasi</span>
+      <Button variant="outline" size="sm" loading={prompting} onClick={onInstall} aria-label="Install Aplikasi Pulung Sejagat" className={cx('shrink-0', compact && 'px-2 text-[11px] lg:px-3 lg:text-xs')}>
+        {!prompting && <Icon name="download" className={cx('text-[13px]', compact && 'hidden xl:inline')} />}
+        Install Aplikasi
       </Button>
       <Modal open={showHelp} onClose={() => setShowHelp(false)} title="Instal Pulung Sejagat" size="sm" footer={<Button onClick={() => setShowHelp(false)}>Mengerti</Button>}>
         <p className="text-sm leading-relaxed text-slate-600">{installInstructions()}</p>
