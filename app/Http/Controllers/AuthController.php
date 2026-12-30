@@ -7,6 +7,7 @@ use App\Models\AppRecord;
 use App\Support\FrontendPassword;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -26,9 +27,11 @@ class AuthController extends Controller
 
     public function logout(Request $request): \Illuminate\Http\Response
     {
-        auth()->logout();
+        // Logout must not load the user from the database: the session alone is enough.
+        Cookie::queue(Cookie::forget(auth()->guard()->getRecallerName(), config('session.path'), config('session.domain')));
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        auth()->guard()->forgetUser();
         return response()->noContent();
     }
 

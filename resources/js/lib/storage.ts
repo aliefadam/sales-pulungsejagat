@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type AxiosRequestConfig } from 'axios';
 
 axios.defaults.withXSRFToken = true;
 
@@ -28,15 +28,15 @@ export function getVersion(): number { return version; }
 function emit() { version++; listeners.forEach((listener) => listener()); }
 export function generateId(prefix = 'ID'): string { return `${prefix}-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 7).toUpperCase()}`; }
 export function getData<T = any>(key: string): T[] { return (memo.get(key) ?? []) as T[]; }
-export async function hydrate(): Promise<void> {
-  const response = await axios.get<{ data: Record<string, unknown[]> }>('/api/data');
+export async function hydrate(config?: AxiosRequestConfig): Promise<void> {
+  const response = await axios.get<{ data: Record<string, unknown[]> }>('/api/data', config);
   Object.values(KEYS).forEach((key) => {
     if (key !== KEYS.session && key !== KEYS.seedVersion) memo.set(key, []);
   });
   Object.entries(response.data.data).forEach(([key, rows]) => memo.set(key, rows)); emit();
   if (session) {
     try {
-      const serverUser = await axios.get<{ username: string }>('/api/auth/user');
+      const serverUser = await axios.get<{ username: string }>('/api/auth/user', config);
       const localUser = getData<{ id: string; username: string }>(KEYS.users).find((user) => user.id === session?.userId);
       if (!localUser || localUser.username !== serverUser.data.username) setSessionRaw(null);
     } catch (error) {

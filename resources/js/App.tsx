@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { UiProvider, Icon, Button } from './components/ui';
+import { NetworkStatus } from './components/NetworkStatus';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AppLayout from './layouts/AppLayout';
 import type { Perm } from './services/core';
@@ -63,6 +64,7 @@ function LoginGate() {
 export default function App() {
   return (
     <UiProvider>
+      <NetworkStatus />
       <BrowserRouter>
         <AuthProvider>
           <Routes>

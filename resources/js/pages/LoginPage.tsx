@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Button, Icon, useToast, cx } from '../components/ui';
+import { BrandMark } from '../components/BrandMark';
+import { InstallAppButton } from '../components/InstallAppButton';
 import { Field, TextInput } from '../components/forms';
 import { ROLE_LABEL } from '../lib/utils';
 import { seedAccounts } from '../lib/demoAccounts';
@@ -45,11 +47,12 @@ export default function LoginPage() {
         <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full border border-white/5" />
         <div className="absolute -bottom-32 -left-16 h-96 w-96 rounded-full border border-white/5" />
         <div className="relative flex items-center gap-3">
-          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-xl font-extrabold text-navy-900">P</span>
-          <div>
-            <p className="text-base font-extrabold tracking-tight">Pulung Sejagat</p>
-            <p className="text-[11px] uppercase tracking-[0.18em] text-slate-400">Manajemen Distribusi & Penjualan</p>
+          <BrandMark size="lg" />
+          <div className="min-w-0">
+            <p className="truncate text-base font-extrabold tracking-tight">Pulung Sejagat</p>
+            <p className="truncate text-[11px] uppercase tracking-[0.18em] text-slate-400">Manajemen Distribusi & Penjualan</p>
           </div>
+          <div className="ml-auto shrink-0"><InstallAppButton compact /></div>
         </div>
         <div className="relative my-auto max-w-md">
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight xl:text-4xl">Kelola distribusi dari gudang sampai outlet.</h1>
@@ -76,8 +79,9 @@ export default function LoginPage() {
       <main className="flex min-h-dvh flex-col justify-center px-5 py-8 sm:px-10 lg:min-h-0 lg:overflow-y-auto lg:py-4">
         <div className="mx-auto w-full max-w-md animate-slide-up">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-navy-900 text-lg font-extrabold text-white">P</span>
-            <p className="text-base font-extrabold tracking-tight text-slate-900">Pulung Sejagat</p>
+            <BrandMark size="md" />
+            <p className="min-w-0 flex-1 truncate text-base font-extrabold tracking-tight text-slate-900">Pulung Sejagat</p>
+            <InstallAppButton compact />
           </div>
           <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">Masuk ke akun Anda</h2>
           <p className="mt-1.5 text-sm text-slate-500">{seedAccounts.length ? 'Gunakan akun yang diberikan Admin atau pilih akun awal di bawah.' : 'Gunakan akun yang diberikan Admin.'}</p>

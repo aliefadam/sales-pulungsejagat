@@ -3,7 +3,9 @@ import { Link, Outlet as RouteOutlet, useLocation, useNavigate } from 'react-rou
 import { useAuth } from '../context/AuthContext';
 import { useData, errorText } from '../hooks/useData';
 import { KEYS, getData } from '../lib/storage';
-import { Avatar, Badge, Dropdown, Icon, Popover, Tooltip, cx, useConfirm, useToast } from '../components/ui';
+import { Avatar, Badge, Button, Dropdown, Icon, Modal, Popover, Tooltip, cx, useToast } from '../components/ui';
+import { BrandMark } from '../components/BrandMark';
+import { InstallAppButton } from '../components/InstallAppButton';
 import { ROLE_LABEL, fmtDateTime } from '../lib/utils';
 import { canRole, getSettings, type Perm } from '../services/core';
 import { addTrackingPoint, getActiveSession } from '../services/field';
@@ -176,21 +178,11 @@ function NavEntry({ item, active, collapsed, onNavigate }: { item: NavItem; acti
   return collapsed ? <Tooltip content={item.label} placement="right">{link}</Tooltip> : link;
 }
 
-function BrandMark({ showLogo }: { showLogo: boolean }) {
-  return showLogo ? (
-    <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-xl bg-white shadow-sm" aria-label="Logo Pulung Sejagat">
-      <img src="/images/logo.jpeg" alt="" className="absolute left-1/2 top-0 w-[45px] max-w-none -translate-x-1/2" />
-    </span>
-  ) : (
-    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-navy-900 text-lg font-extrabold text-white shadow-sm">P</span>
-  );
-}
-
-function Sidebar({ collapsed, activeTo, sections, onToggle, showLogo }: { collapsed: boolean; activeTo: string | null; sections: ReturnType<typeof visibleSections>; onToggle: () => void; showLogo: boolean }) {
+function Sidebar({ collapsed, activeTo, sections, onToggle }: { collapsed: boolean; activeTo: string | null; sections: ReturnType<typeof visibleSections>; onToggle: () => void }) {
   return (
     <aside className={cx('sticky top-0 hidden h-dvh shrink-0 flex-col overflow-x-hidden border-r border-slate-200 bg-white text-navy-700 transition-[width] duration-300 md:flex', collapsed ? 'w-[76px]' : 'w-64')}>
       <div className={cx('flex h-16 items-center gap-3 border-b border-slate-200 px-4', collapsed && 'justify-center px-0')}>
-        <BrandMark showLogo={showLogo} />
+        <BrandMark />
         {!collapsed && (
           <div className="min-w-0">
             <p className="truncate text-sm font-extrabold tracking-tight text-navy-900">Pulung Sejagat</p>
@@ -227,10 +219,11 @@ export default function AppLayout() {
   const { user, salesmanId, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const confirm = useConfirm();
   const toast = useToast();
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ui_sidebar_collapsed') === '1');
   const [drawer, setDrawer] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const sessions = useData<WorkSession>(KEYS.workSessions);
 
   useEffect(() => {
@@ -262,23 +255,20 @@ export default function AppLayout() {
   const activeSession = salesmanId ? getActiveSession(salesmanId) : null;
   void sessions;
   const bottomNav = user?.role === 'salesman';
-  const showLogo = user?.role === 'admin' || user?.role === 'superadmin';
 
-  const onLogout = async () => {
-    const ok = await confirm({
-      title: 'Keluar dari aplikasi?',
-      message: 'Sesi Anda akan diakhiri. Data yang sudah tersimpan di perangkat ini tetap aman.',
-      confirmText: 'Keluar',
-      tone: 'danger',
-      icon: 'sign-out-alt',
-    });
-    if (!ok) return;
+  const onLogout = () => setLogoutOpen(true);
+
+  const confirmLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
     try {
       await logout();
       toast.info('Anda telah keluar');
       navigate('/login', { replace: true });
     } catch (error) {
       toast.error('Gagal keluar', errorText(error));
+    } finally {
+      setLoggingOut(false);
     }
   };
 
@@ -295,7 +285,7 @@ export default function AppLayout() {
   return (
     <div className="flex min-h-dvh bg-slate-50">
       <GpsTracker salesmanId={salesmanId} />
-      <Sidebar collapsed={collapsed} activeTo={activeTo} sections={sections} onToggle={() => setCollapsed((c) => !c)} showLogo={showLogo} />
+      <Sidebar collapsed={collapsed} activeTo={activeTo} sections={sections} onToggle={() => setCollapsed((c) => !c)} />
 
       {/* Drawer mobile */}
       {drawer && (
@@ -304,7 +294,7 @@ export default function AppLayout() {
           <aside className="absolute inset-y-0 left-0 flex w-[82%] max-w-xs animate-slide-left flex-col bg-white text-navy-700 shadow-2xl">
             <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
               <div className="flex items-center gap-3">
-                <BrandMark showLogo={showLogo} />
+                <BrandMark />
                 <p className="text-sm font-extrabold text-navy-900">Pulung Sejagat</p>
               </div>
               <button onClick={() => setDrawer(false)} className="grid h-9 w-9 place-items-center rounded-lg text-navy-500 hover:bg-navy-50" aria-label="Tutup menu">
@@ -361,6 +351,7 @@ export default function AppLayout() {
           <p className="min-w-0 flex-1 truncate text-base font-extrabold text-slate-900 md:hidden">{pageTitle}</p>
 
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+            <InstallAppButton compact />
             {bottomNav && (
               <span className={cx('hidden items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold sm:flex', activeSession ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/15' : 'bg-slate-100 text-slate-500')}>
                 <span className="relative flex h-2 w-2">
@@ -391,6 +382,27 @@ export default function AppLayout() {
       </div>
 
       {bottomNav && <SalesmanBottomNav activeTo={activeTo} onMenu={() => setDrawer(true)} />}
+      <Modal
+        open={logoutOpen}
+        onClose={() => { if (!loggingOut) setLogoutOpen(false); }}
+        title="Keluar dari aplikasi?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" disabled={loggingOut} onClick={() => setLogoutOpen(false)}>Batal</Button>
+            <Button variant="danger" loading={loggingOut} onClick={confirmLogout}>
+              {loggingOut ? 'Sedang keluar...' : 'Keluar'}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex gap-4">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-rose-50 text-rose-600">
+            <Icon name="sign-out-alt" className="text-lg" />
+          </span>
+          <div className="text-sm leading-relaxed text-slate-600">Sesi Anda akan diakhiri. Data yang sudah tersimpan di perangkat ini tetap aman.</div>
+        </div>
+      </Modal>
     </div>
   );
 }

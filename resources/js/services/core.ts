@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { errorText } from '../hooks/useData';
 import { postWithFreshCsrf } from '../lib/csrf';
 import { KEYS, getData, saveData, insertData, updateData, generateId, getSessionRaw, setSessionRaw, hydrate } from '../lib/storage';
@@ -180,9 +181,19 @@ export async function login(username: string, password: string): Promise<{ ok: t
 }
 
 export async function logout(): Promise<void> {
-  writeAudit({ module: 'Autentikasi', action: 'LOGOUT', description: 'Keluar dari aplikasi', entityId: getCurrentUser()?.id ?? '' });
-  await postWithFreshCsrf('/api/auth/logout');
-  setSessionRaw(null);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 10000);
+  try {
+    try {
+      await axios.post('/api/auth/logout', undefined, { signal: controller.signal });
+    } catch (error) {
+      if (!axios.isAxiosError(error) || error.response?.status !== 419) throw error;
+      await postWithFreshCsrf('/api/auth/logout', undefined, { signal: controller.signal });
+    }
+    setSessionRaw(null);
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 export function writeAudit(e: { module: string; action: string; description: string; entityId?: string; changes?: string }) {

@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 Route::get('/auth/csrf', fn (Request $request) => response()->json(['token' => $request->session()->token()])->header('Cache-Control', 'no-store'))
     ->middleware('web')->name('api.auth.csrf');
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('web')->name('api.auth.login');
+Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('web')->name('api.auth.logout');
 Route::middleware(['web', 'auth'])->group(function () {
     Route::get('/data', [RecordController::class, 'index'])->name('api.records.index');
     Route::post('/accounts', [AccountController::class, 'save'])->name('api.accounts.save');
@@ -25,7 +26,6 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::get('/auth/user', [AuthController::class, 'user'])->name('api.auth.user');
     Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->name('api.auth.change-password');
     Route::get('/locations/search', LocationSearchController::class)->name('api.locations.search');
-    Route::post('/auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
     Route::post('/data/{collection}', [RecordController::class, 'store'])->where('collection', '[a-z_]+')->name('api.records.store');
     Route::post('/stock-issues', [StockIssueController::class, 'store'])->name('api.stock-issues.store');
     Route::post('/sales', [SaleController::class, 'store'])->name('api.sales.store');
