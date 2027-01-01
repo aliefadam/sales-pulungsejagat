@@ -12,6 +12,8 @@ class PwaAssetsTest extends TestCase
 
         $this->assertSame('standalone', $manifest['display']);
         $this->assertSame('/', $manifest['start_url']);
+        $this->assertSame('#ffffff', $manifest['background_color']);
+        $this->assertSame('#ffffff', $manifest['theme_color']);
         foreach ($manifest['icons'] as $icon) {
             $path = public_path(ltrim($icon['src'], '/'));
             $this->assertFileExists($path);
@@ -24,6 +26,7 @@ class PwaAssetsTest extends TestCase
         $this->get('/')->assertOk()
             ->assertSee('rel="manifest"', false)
             ->assertSee('id="startup-splash"', false)
-            ->assertSee('.pwa-standalone #startup-splash { display: flex; }', false);
+            ->assertSee('.pwa-standalone #startup-splash { display: flex; }', false)
+            ->assertSee('background: #fff; color: #0f172a', false);
     }
 }

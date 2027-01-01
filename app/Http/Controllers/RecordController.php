@@ -25,7 +25,13 @@ class RecordController extends Controller
         if ($collection === 'app_salesmen') {
             abort_unless(in_array($request->user()->role, ['admin', 'superadmin'], true), 403);
         }
+        if ($collection === 'app_settings') {
+            abort_unless($request->user()->role === 'superadmin', 403);
+        }
         $payload = $request->validated('payload');
+        if ($collection === 'app_settings' && isset($payload['accentColor'])) {
+            abort_unless(in_array($payload['accentColor'], ['#166534', '#047857', '#1b3361', '#0f766e', '#6d28d9', '#b91c1c', '#92400e'], true), 422, 'Warna aksen tidak valid.');
+        }
         abort_unless(($payload['id'] ?? null) === $request->validated('id'), 422, 'ID record tidak sesuai.');
         if ($collection === 'app_outlets') {
             abort_unless(in_array($request->user()->role, ['salesman', 'admin', 'superadmin'], true), 403);
@@ -41,6 +47,7 @@ class RecordController extends Controller
 
     public function destroy(Request $request, string $collection, string $id): JsonResponse
     {
+        abort_if($collection === 'app_settings', 403, 'Pengaturan tidak dapat dihapus.');
         abort_if($collection === 'app_users', 403, 'Gunakan alur pengelolaan akun yang tersedia.');
         if ($collection === 'app_salesmen') {
             abort_unless(in_array($request->user()->role, ['admin', 'superadmin'], true), 403);

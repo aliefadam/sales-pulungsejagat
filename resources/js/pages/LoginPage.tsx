@@ -52,7 +52,7 @@ export default function LoginPage() {
             <p className="truncate text-base font-extrabold tracking-tight">Pulung Sejagat</p>
             <p className="truncate text-[11px] uppercase tracking-[0.18em] text-slate-400">Manajemen Distribusi & Penjualan</p>
           </div>
-          <div className="ml-auto shrink-0"><InstallAppButton compact /></div>
+          <div className="ml-auto shrink-0"><InstallAppButton compact onDark /></div>
         </div>
         <div className="relative my-auto max-w-md">
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight xl:text-4xl">Kelola distribusi dari gudang sampai outlet.</h1>

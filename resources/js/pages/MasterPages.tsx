@@ -7,7 +7,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { Field, Select, Switch, TextArea, TextInput } from '../components/forms';
 import type { Outlet, Product, Role, Salesman, Territory, User } from '../types';
 import { ROLE_LABEL, rupiah, angka } from '../lib/utils';
-import { saveProduct, toggleProductActive, saveTerritory, deleteTerritory, saveSalesman, toggleSalesmanActive, saveUser, toggleUserActive } from '../services/master';
+import { saveProduct, toggleProductActive, saveTerritory, deleteTerritory, saveSalesman, toggleSalesmanActive, saveUser, toggleUserActive, deleteUserAccount } from '../services/master';
 
 // ---------- PRODUK ----------
 export function ProdukPage() {
@@ -525,7 +525,7 @@ export function PenggunaPage() {
   const onToggle = async (u: User) => {
     const ok = await confirm({
       title: u.active ? 'Nonaktifkan akun?' : 'Aktifkan akun?',
-      message: `Akun ${u.username} ${u.active ? 'tidak dapat login hingga diaktifkan kembali' : 'dapat login kembali'}.`,
+      message: `Akun ${u.username} ${u.active ? 'tidak dapat login hingga diaktifkan kembali' : 'dapat login kembali'}.${u.id === user?.id && u.active ? ' Sesi Anda akan langsung berakhir.' : ''}`,
       tone: u.active ? 'danger' : 'primary',
       confirmText: u.active ? 'Nonaktifkan' : 'Aktifkan',
     });
@@ -535,6 +535,23 @@ export function PenggunaPage() {
       toast.success(u.active ? 'Akun dinonaktifkan' : 'Akun diaktifkan');
     } catch (e) {
       toast.error('Gagal mengubah status akun', errorText(e));
+    }
+  };
+
+  const onDelete = async (u: User) => {
+    const ok = await confirm({
+      title: 'Hapus akun pengguna?',
+      message: `Akun ${u.name} (@${u.username}) akan dihapus dan tidak dapat login. Data transaksi yang sudah tercatat tetap tersimpan.${u.id === user?.id ? ' Sesi Anda akan langsung berakhir.' : ''}`,
+      tone: 'danger',
+      confirmText: 'Hapus akun',
+      icon: 'trash',
+    });
+    if (!ok) return;
+    try {
+      await deleteUserAccount(u.id);
+      toast.success('Akun dihapus', u.name);
+    } catch (e) {
+      toast.error('Gagal menghapus akun', errorText(e));
     }
   };
 
@@ -555,7 +572,8 @@ export function PenggunaPage() {
         toolbarExtra={<Button icon="user-add" onClick={() => setEditing('new')}>Tambah Pengguna</Button>}
         actions={(u) => [
           { label: 'Ubah data', icon: 'pencil', onSelect: () => setEditing(u) },
-          { label: u.active ? 'Nonaktifkan' : 'Aktifkan', icon: u.active ? 'ban' : 'check-circle', danger: u.active, disabled: u.id === user?.id, onSelect: () => onToggle(u) },
+          { label: u.active ? 'Nonaktifkan' : 'Aktifkan', icon: u.active ? 'ban' : 'check-circle', danger: u.active, onSelect: () => onToggle(u) },
+          { label: 'Hapus akun', icon: 'trash', danger: true, onSelect: () => onDelete(u) },
         ]}
         emptyTitle="Belum ada pengguna"
         emptyDesc="Tambahkan akun pengguna sesuai kewenangan."

@@ -15,7 +15,7 @@ export function Icon({ name, className = '' }: { name: string; className?: strin
 }
 
 // ---------- BUTTON ----------
-type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline' | 'success';
+type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline' | 'inverse' | 'success';
 interface BtnProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: BtnVariant;
   size?: 'sm' | 'md' | 'lg' | 'icon';
@@ -34,6 +34,7 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button(
     secondary: 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:border-slate-300 shadow-sm',
     ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
     outline: 'border border-navy-200 text-navy-800 bg-navy-50/60 hover:bg-navy-100',
+    inverse: 'border border-white/25 bg-white/10 text-white hover:border-white/40 hover:bg-white/15',
     danger: 'bg-rose-600 text-white hover:bg-rose-700 shadow-sm',
     success: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
   };

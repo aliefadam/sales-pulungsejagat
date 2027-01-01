@@ -58,4 +58,35 @@ class AccountManagementTest extends TestCase
 
         $this->actingAs($admin)->patchJson('/api/accounts/USR-SUPERADMIN/status')->assertForbidden();
     }
+
+    public function test_admin_and_superadmin_can_delete_accounts_without_erasing_transaction_history(): void
+    {
+        $this->seed(AccountSeeder::class);
+        AppRecord::create(['collection' => 'app_sales', 'record_id' => 'SALE-HISTORY', 'payload' => ['id' => 'SALE-HISTORY', 'salesmanId' => 'SLS-01']]);
+
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $this->actingAs($admin)->deleteJson('/api/accounts/USR-SALES-01')->assertOk();
+        $this->assertDatabaseMissing('users', ['username' => 'sales1']);
+        $this->assertSoftDeleted('app_records', ['collection' => 'app_users', 'record_id' => 'USR-SALES-01']);
+        $this->assertSoftDeleted('app_records', ['collection' => 'app_salesmen', 'record_id' => 'SLS-01']);
+        $this->assertDatabaseHas('app_records', ['collection' => 'app_sales', 'record_id' => 'SALE-HISTORY']);
+
+        $superadmin = User::where('username', 'superadmin')->firstOrFail();
+        $this->actingAs($superadmin)->deleteJson('/api/accounts/USR-ADMIN')->assertOk();
+        $this->assertDatabaseMissing('users', ['username' => 'admin']);
+        $this->actingAs(User::where('username', 'finance')->firstOrFail())
+            ->deleteJson('/api/accounts/USR-SUPERVISOR')->assertForbidden();
+        $this->actingAs($superadmin)->deleteJson('/api/accounts/USR-SUPERADMIN')->assertForbidden();
+    }
+
+    public function test_admin_can_deactivate_own_account_and_session_ends(): void
+    {
+        $this->seed(AccountSeeder::class);
+        $admin = User::where('username', 'admin')->firstOrFail();
+
+        $this->actingAs($admin)->patchJson('/api/accounts/USR-ADMIN/status')
+            ->assertOk()->assertJsonPath('data.user.active', false);
+        $this->assertFalse($admin->fresh()->active);
+        $this->assertGuest();
+    }
 }

@@ -343,4 +343,5 @@ export interface Settings {
   gpsIntervalSec: number;
   lowStockThreshold: number;
   depositAccount: string;
+  accentColor: string;
 }

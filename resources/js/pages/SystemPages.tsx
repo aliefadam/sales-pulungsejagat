@@ -9,11 +9,13 @@ import { Field, Select, Switch, TextInput } from '../components/forms';
 import type { AppNotification, AuditLog } from '../types';
 import { ROLE_LABEL, downloadCsv, fmtDateTime, relative, todayStr } from '../lib/utils';
 import { seedAccounts } from '../lib/demoAccounts';
+import { ACCENT_OPTIONS, normalizeAccent } from '../lib/accent';
 import { getSettings, markAllNotificationsRead, markNotificationRead, notificationsFor, updateSettings } from '../services/core';
 
 // ---------- AUDIT LOG ----------
 export function AuditPage() {
-  const logs = useData<AuditLog>(KEYS.auditLogs);
+  const allLogs = useData<AuditLog>(KEYS.auditLogs);
+  const logs = useMemo(() => allLogs.filter((log) => log.role !== 'superadmin'), [allLogs]);
   const toast = useToast();
   const [mod, setMod] = useState('all');
   const [role, setRole] = useState('all');
@@ -52,7 +54,7 @@ export function AuditPage() {
         filters={
           <>
             <Select value={mod} onChange={setMod} options={[{ value: 'all', label: 'Semua modul' }, ...modules.map((m) => ({ value: m, label: m }))]} className="w-48" />
-            <Select value={role} onChange={setRole} options={[{ value: 'all', label: 'Semua role' }, ...Object.entries(ROLE_LABEL).map(([k, v]) => ({ value: k, label: v }))]} className="w-40" />
+            <Select value={role} onChange={setRole} options={[{ value: 'all', label: 'Semua role' }, ...Object.entries(ROLE_LABEL).filter(([key]) => key !== 'superadmin').map(([k, v]) => ({ value: k, label: v }))]} className="w-40" />
           </>
         }
         toolbarExtra={
@@ -132,12 +134,13 @@ export function PengaturanPage() {
   const confirm = useConfirm();
   const toast = useToast();
   const settings = getSettings();
-  const [f, setF] = useState({ companyName: settings.companyName, gpsIntervalSec: String(settings.gpsIntervalSec), lowStockThreshold: String(settings.lowStockThreshold), depositAccount: settings.depositAccount });
+  const [f, setF] = useState({ companyName: settings.companyName, gpsIntervalSec: String(settings.gpsIntervalSec), lowStockThreshold: String(settings.lowStockThreshold), depositAccount: settings.depositAccount, accentColor: normalizeAccent(settings.accentColor) });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [track, setTrack] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
-  const save = () => {
+  const save = async () => {
     const e: Record<string, string> = {};
     const gi = Number(f.gpsIntervalSec);
     const lt = Number(f.lowStockThreshold);
@@ -146,11 +149,14 @@ export function PengaturanPage() {
     if (f.companyName.trim().length < 3) e.companyName = 'Nama perusahaan wajib diisi';
     setErrs(e);
     if (Object.keys(e).length) return;
+    setSaving(true);
     try {
-      updateSettings({ companyName: f.companyName.trim(), gpsIntervalSec: gi, lowStockThreshold: lt, depositAccount: f.depositAccount.trim() });
-      toast.success('Pengaturan disimpan', 'Interval GPS baru berlaku pada titik tracking berikutnya.');
+      await updateSettings({ companyName: f.companyName.trim(), gpsIntervalSec: gi, lowStockThreshold: lt, depositAccount: f.depositAccount.trim(), accentColor: f.accentColor });
+      toast.success('Pengaturan disimpan', 'Warna aksen berlaku untuk seluruh pengguna. Interval GPS baru berlaku pada titik tracking berikutnya.');
     } catch (err) {
       toast.error('Gagal menyimpan', errorText(err));
+    } finally {
+      setSaving(false);
     }
   };
   const deleteTransactions = async () => {
@@ -193,9 +199,22 @@ export function PengaturanPage() {
             <Field label="Rekening setoran" className="sm:col-span-2" hint="Ditampilkan kepada salesman saat menyetor">
               <TextInput value={f.depositAccount} onChange={(e) => set('depositAccount', e.target.value)} />
             </Field>
+            <Field label="Warna aksen aplikasi" className="sm:col-span-2" hint="Berlaku untuk website dan aplikasi yang terpasang setelah pengaturan disimpan.">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="Pilihan warna aksen">
+                {ACCENT_OPTIONS.map((option) => (
+                  <button key={option.value} type="button" aria-pressed={f.accentColor === option.value}
+                    onClick={() => set('accentColor', option.value)}
+                    className={cx('flex min-h-11 items-center gap-2 rounded-xl border px-3 text-left text-xs font-semibold transition-colors', f.accentColor === option.value ? 'border-navy-500 bg-navy-50 text-navy-900 ring-2 ring-navy-100' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300')}>
+                    <span className="h-5 w-5 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: option.value }} />
+                    <span>{option.label}</span>
+                    {f.accentColor === option.value && <Icon name="check" className="ml-auto" />}
+                  </button>
+                ))}
+              </div>
+            </Field>
           </div>
           <div className="mt-6 flex justify-end">
-            <Button icon="check" onClick={save}>Simpan Pengaturan</Button>
+            <Button icon="check" onClick={save} loading={saving}>Simpan Pengaturan</Button>
           </div>
         </Card>
 

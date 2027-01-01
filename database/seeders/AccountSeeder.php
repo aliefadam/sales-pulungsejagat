@@ -87,6 +87,7 @@ class AccountSeeder extends Seeder
                 ['payload' => [
                     'id' => 'SETTINGS', 'companyName' => 'Pulung Sejagat',
                     'gpsIntervalSec' => 30, 'lowStockThreshold' => 200, 'depositAccount' => '',
+                    'accentColor' => '#166534',
                 ]],
             );
         });

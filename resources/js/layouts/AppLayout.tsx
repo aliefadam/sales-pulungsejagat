@@ -193,7 +193,7 @@ function Sidebar({ collapsed, activeTo, sections, onToggle }: { collapsed: boole
       <nav className={cx('thin-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-5', collapsed ? 'flex flex-col gap-1' : 'space-y-5')}>
         {sections.map((s) => (
           <div key={s.title} className={collapsed ? 'flex min-w-0 flex-col gap-1' : undefined}>
-            {!collapsed && <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-navy-500">{s.title}</p>}
+            {!collapsed && <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-navy-900">{s.title}</p>}
             <div className={collapsed ? 'flex min-w-0 flex-col gap-1' : 'space-y-0.5'}>
               {s.items.map((it) => (
                 <NavEntry key={it.label + it.to} item={it} active={activeTo === it.to} collapsed={collapsed} />
@@ -307,7 +307,7 @@ export default function AppLayout() {
             <nav className="thin-scroll flex-1 space-y-5 overflow-y-auto px-3 py-5">
               {sections.map((s) => (
                 <div key={s.title}>
-                  <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-navy-500">{s.title}</p>
+                  <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-navy-900">{s.title}</p>
                   <div className="space-y-0.5">
                     {s.items.map((it) => (
                       <NavEntry key={it.label + it.to} item={it} active={activeTo === it.to} collapsed={false} onNavigate={() => setDrawer(false)} />

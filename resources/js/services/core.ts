@@ -1,7 +1,8 @@
 import axios from 'axios';
 import { errorText } from '../hooks/useData';
 import { postWithFreshCsrf } from '../lib/csrf';
-import { KEYS, getData, saveData, insertData, updateData, generateId, getSessionRaw, setSessionRaw, hydrate } from '../lib/storage';
+import { KEYS, getData, saveData, cacheData, insertData, updateData, generateId, getSessionRaw, setSessionRaw, hydrate } from '../lib/storage';
+import { DEFAULT_ACCENT_COLOR, normalizeAccent } from '../lib/accent';
 import type { AppNotification, Role, Salesman, Settings, User } from '../types';
 
 export class BizError extends Error {}
@@ -119,23 +120,30 @@ export const SETTINGS_DEFAULT: Settings = {
   companyName: 'Pulung Sejagat',
   gpsIntervalSec: 30,
   lowStockThreshold: 200,
-  depositAccount: 'BCA 123-456-7890 a.n. PT Mahkota Tembakau Nusantara',
+  depositAccount: '',
+  accentColor: DEFAULT_ACCENT_COLOR,
 };
 
 export function getSettings(): Settings {
   const saved = getData<Settings>(KEYS.settings)[0];
   if (!saved) return SETTINGS_DEFAULT;
   return {
+    ...SETTINGS_DEFAULT,
     ...saved,
-    companyName: saved.companyName === 'PT Mahkota Tembakau Nusantara' ? SETTINGS_DEFAULT.companyName : saved.companyName,
+    companyName: typeof saved.companyName === 'string' && saved.companyName !== 'PT Mahkota Tembakau Nusantara' ? saved.companyName : SETTINGS_DEFAULT.companyName,
+    gpsIntervalSec: typeof saved.gpsIntervalSec === 'number' && Number.isFinite(saved.gpsIntervalSec) ? saved.gpsIntervalSec : SETTINGS_DEFAULT.gpsIntervalSec,
+    lowStockThreshold: typeof saved.lowStockThreshold === 'number' && Number.isFinite(saved.lowStockThreshold) ? saved.lowStockThreshold : SETTINGS_DEFAULT.lowStockThreshold,
+    depositAccount: typeof saved.depositAccount === 'string' ? saved.depositAccount : '',
+    accentColor: normalizeAccent(saved.accentColor),
   };
 }
 
-export function updateSettings(patch: Partial<Settings>) {
+export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   requirePerm('pengaturan');
   const cur = getSettings();
   const next = { ...cur, ...patch, id: 'SETTINGS' };
-  saveData(KEYS.settings, [next]);
+  await axios.post(`/api/data/${KEYS.settings}`, { id: next.id, payload: next });
+  cacheData(KEYS.settings, [next]);
   writeAudit({ module: 'Pengaturan', action: 'UPDATE', description: 'Mengubah pengaturan sistem', entityId: 'SETTINGS' });
 }
 

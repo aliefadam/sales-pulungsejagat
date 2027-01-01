@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { KEYS, getData, insertData, updateData, deleteData, generateId, alive, cacheData } from '../lib/storage';
+import { KEYS, getData, insertData, updateData, deleteData, generateId, alive, cacheData, setSessionRaw } from '../lib/storage';
 import { isValidPhone, distanceMeters, rupiah } from '../lib/utils';
 import { BizError, requirePerm, writeAudit, nowIso, getCurrentUser, getSalesmanIdFor, canRole } from './core';
 import type { Outlet, Product, Role, Salesman, Territory, User, Target } from '../types';
@@ -120,12 +120,22 @@ export async function saveUser(input: { name: string; username: string; role: Ro
 
 export async function toggleUserActive(id: string) {
   const actor = requirePerm('pengguna.kelola');
-  if (id === actor.id) throw new BizError('Anda tidak dapat menonaktifkan akun sendiri.');
   const response = await axios.patch<{ data: { user: User; salesman: Salesman | null } }>(`/api/accounts/${id}/status`);
   const { user, salesman } = response.data.data;
   cacheData(KEYS.users, getData<User>(KEYS.users).map((row) => row.id === id ? user : row));
   if (salesman) cacheData(KEYS.salesmen, getData<Salesman>(KEYS.salesmen).map((row) => row.id === salesman.id ? salesman : row));
-  writeAudit({ module: 'Pengguna', action: 'STATUS', description: `${user.active ? 'Mengaktifkan' : 'Menonaktifkan'} akun ${user.username}`, entityId: id });
+  if (id === actor.id && !user.active) setSessionRaw(null);
+  else writeAudit({ module: 'Pengguna', action: 'STATUS', description: `${user.active ? 'Mengaktifkan' : 'Menonaktifkan'} akun ${user.username}`, entityId: id });
+}
+
+export async function deleteUserAccount(id: string) {
+  const actor = requirePerm('pengguna.kelola');
+  const response = await axios.delete<{ data: { userId: string; salesmanId: string | null; username: string } }>(`/api/accounts/${id}`);
+  const { salesmanId, username } = response.data.data;
+  cacheData(KEYS.users, getData<User>(KEYS.users).filter((row) => row.id !== id));
+  if (salesmanId) cacheData(KEYS.salesmen, getData<Salesman>(KEYS.salesmen).filter((row) => row.id !== salesmanId));
+  if (id === actor.id) setSessionRaw(null);
+  else writeAudit({ module: 'Pengguna', action: 'DELETE', description: `Menghapus akun ${username}`, entityId: id });
 }
 
 // ---------- SALESMAN ----------

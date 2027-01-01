@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { UiProvider, Icon, Button } from './components/ui';
-import { NetworkStatus } from './components/NetworkStatus';
+import { AccentTheme } from './components/AccentTheme';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { useData } from './hooks/useData';
 import { KEYS } from './lib/storage';
@@ -74,7 +74,7 @@ function LoginGate() {
 export default function App() {
   return (
     <UiProvider>
-      <NetworkStatus />
+      <AccentTheme />
       <BrowserRouter>
         <AuthProvider>
           <Routes>

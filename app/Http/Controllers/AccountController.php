@@ -102,7 +102,7 @@ class AccountController extends Controller
         $result = DB::transaction(function () use ($request, $id): array {
             $record = AppRecord::query()->where('collection', 'app_users')->where('record_id', $id)->lockForUpdate()->firstOrFail();
             $payload = $record->payload;
-            abort_if($payload['role'] === 'superadmin' || $request->user()?->username === $payload['username'], 403);
+            abort_if($payload['role'] === 'superadmin', 403);
             $active = ! (bool) $payload['active'];
             User::query()->where('username', $payload['username'])->update(['active' => $active]);
             $payload['active'] = $active;
@@ -120,6 +120,58 @@ class AccountController extends Controller
 
             return ['user' => $payload, 'salesman' => $salesmanPayload];
         });
+
+        if ($request->user()?->username === $result['user']['username'] && ! $result['user']['active']) {
+            auth()->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
+
+        return response()->json(['data' => $result]);
+    }
+
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        abort_unless(in_array($request->user()?->role, ['superadmin', 'admin'], true), 403);
+
+        $result = DB::transaction(function () use ($id): array {
+            $record = AppRecord::query()->where('collection', 'app_users')->where('record_id', $id)->lockForUpdate()->firstOrFail();
+            $payload = $record->payload;
+            abort_if(($payload['role'] ?? null) === 'superadmin', 403, 'Akun Super Admin tidak dapat dihapus.');
+
+            $now = now();
+            $username = $payload['username'];
+            $authUser = User::query()->where('username', $username)->lockForUpdate()->first();
+            if ($authUser) {
+                DB::table('sessions')->where('user_id', $authUser->id)->delete();
+                $authUser->delete();
+            }
+
+            $payload['active'] = false;
+            $payload['deletedAt'] = $now->toISOString();
+            $record->update(['payload' => $payload, 'deleted_at' => $now]);
+
+            $salesmanId = null;
+            if (($payload['role'] ?? null) === 'salesman') {
+                $salesman = AppRecord::query()->where('collection', 'app_salesmen')->get()
+                    ->first(fn (AppRecord $row) => ($row->payload['userId'] ?? null) === $id);
+                if ($salesman) {
+                    $salesmanPayload = $salesman->payload;
+                    $salesmanPayload['active'] = false;
+                    $salesmanPayload['deletedAt'] = $now->toISOString();
+                    $salesman->update(['payload' => $salesmanPayload, 'deleted_at' => $now]);
+                    $salesmanId = $salesman->record_id;
+                }
+            }
+
+            return ['userId' => $id, 'salesmanId' => $salesmanId, 'username' => $username];
+        });
+
+        if ($request->user()?->username === $result['username']) {
+            auth()->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
 
         return response()->json(['data' => $result]);
     }

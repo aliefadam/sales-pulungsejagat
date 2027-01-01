@@ -23,6 +23,7 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::get('/data', [RecordController::class, 'index'])->name('api.records.index');
     Route::post('/accounts', [AccountController::class, 'save'])->name('api.accounts.save');
     Route::patch('/accounts/{id}/status', [AccountController::class, 'status'])->where('id', '[A-Za-z0-9._-]+')->name('api.accounts.status');
+    Route::delete('/accounts/{id}', [AccountController::class, 'destroy'])->where('id', '[A-Za-z0-9._-]+')->name('api.accounts.destroy');
     Route::get('/auth/user', [AuthController::class, 'user'])->name('api.auth.user');
     Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->name('api.auth.change-password');
     Route::get('/locations/search', LocationSearchController::class)->name('api.locations.search');

@@ -53,7 +53,7 @@ function installInstructions() {
   return 'Buka menu Chrome atau Edge (⋮), lalu pilih Instal Pulung Sejagat. Jika pilihan itu belum ada, coba muat ulang halaman.';
 }
 
-export function InstallAppButton({ compact = false }: { compact?: boolean }) {
+export function InstallAppButton({ compact = false, onDark = false }: { compact?: boolean; onDark?: boolean }) {
   const install = useSyncExternalStore(subscribe, snapshot);
   const [showHelp, setShowHelp] = useState(false);
   const [prompting, setPrompting] = useState(false);
@@ -84,7 +84,7 @@ export function InstallAppButton({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <Button variant="outline" size="sm" loading={prompting} onClick={onInstall} aria-label="Install Aplikasi Pulung Sejagat" className={cx('shrink-0', compact && 'px-2 text-[11px] lg:px-3 lg:text-xs')}>
+      <Button variant={onDark ? 'inverse' : 'outline'} size="sm" loading={prompting} onClick={onInstall} aria-label="Install Aplikasi Pulung Sejagat" className={cx('shrink-0', compact && 'px-2 text-[11px] lg:px-3 lg:text-xs')}>
         {!prompting && <Icon name="download" className={cx('text-[13px]', compact && 'hidden xl:inline')} />}
         Install Aplikasi
       </Button>

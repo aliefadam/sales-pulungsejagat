@@ -29,6 +29,7 @@ class RecordService
             ->when($collection, fn ($query) => $query->where('collection', $collection))
             ->get()
             ->filter(function (AppRecord $row) use ($user, $salesmanId, $privateCollections) {
+                if ($row->collection === 'app_audit_logs' && ($row->payload['role'] ?? null) === 'superadmin') return false;
                 if ($user?->role !== 'salesman') return true;
                 if ($row->collection === 'app_users') return ($row->payload['username'] ?? null) === $user->username;
                 if ($row->collection === 'app_salesmen') return ($row->payload['id'] ?? null) === $salesmanId;
